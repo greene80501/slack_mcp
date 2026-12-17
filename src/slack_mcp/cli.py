@@ -1,18 +1,15 @@
 """Local lifecycle commands are deliberately separate from the MCP read tools."""
 
 from __future__ import annotations
-import argparse
 import json
-import os
-import subprocess
 import sys
-import time
-from pathlib import Path
-from slack_mcp.config import load_config, private_directory
 from slack_mcp.policy import ReaderError, config_directory
 
 
 def _setup(args):
+    import subprocess
+    import time
+    from slack_mcp.config import load_config
     from slack_mcp.desktop_session import (
         slack_running,
         desktop_snapshot,
@@ -131,6 +128,21 @@ def _setup(args):
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Fast-path --stdio before importing argparse/config/subprocess for instant MCP spin-up
+    effective = sys.argv[1:] if argv is None else argv
+    if effective == ["--stdio"]:
+        from slack_mcp.server import main as serve
+
+        serve()
+        return 0
+
+    import argparse
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+    from slack_mcp.config import private_directory
+
     parser = argparse.ArgumentParser(
         description="Local read-only Slack MCP. Setup and local controls are never exposed as agent tools."
     )

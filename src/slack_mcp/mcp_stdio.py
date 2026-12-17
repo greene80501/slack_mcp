@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 import re
@@ -52,13 +51,23 @@ def validate_tool_args(schema: dict[str, Any], args: Any) -> dict[str, Any]:
     required: list[str] = schema.get("required", [])
 
     if schema.get("additionalProperties") is False:
-        unknown = set(args) - set(props)
+        unknown = sorted(set(args) - set(props))
         if unknown:
-            raise ReaderError("INVALID_ARGUMENT")
+            raise ReaderError(
+                "INVALID_ARGUMENT",
+                field=unknown[0],
+                detail=f"Unknown parameter '{unknown[0]}'.",
+                hint=f"Allowed parameters: {', '.join(sorted(props)) or 'none'}.",
+            )
 
     for req in required:
         if req not in args:
-            raise ReaderError("INVALID_ARGUMENT")
+            raise ReaderError(
+                "INVALID_ARGUMENT",
+                field=req,
+                detail=f"Missing required parameter '{req}'.",
+                hint=props.get(req, {}).get("description"),
+            )
 
     validated: dict[str, Any] = {}
     for key, prop in props.items():
@@ -70,27 +79,67 @@ def validate_tool_args(schema: dict[str, Any], args: Any) -> dict[str, Any]:
         ptype = prop.get("type")
         if ptype == "string":
             if not isinstance(val, str):
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"Expected string for '{key}'.",
+                    hint=prop.get("description"),
+                )
             if "minLength" in prop and len(val) < prop["minLength"]:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"'{key}' must be at least {prop['minLength']} characters.",
+                    hint=prop.get("description"),
+                )
             if "maxLength" in prop and len(val) > prop["maxLength"]:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"'{key}' exceeds max length {prop['maxLength']}.",
+                )
             if "pattern" in prop and re.search(prop["pattern"], val) is None:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"'{key}' does not match required format.",
+                    hint=prop.get("description"),
+                )
             if "enum" in prop and val not in prop["enum"]:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"Invalid value '{val}' for '{key}'.",
+                    hint=f"Must be one of: {', '.join(prop['enum'])}.",
+                )
         elif ptype == "integer":
             if type(val) is not int:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"Expected integer for '{key}'.",
+                )
             if "minimum" in prop and val < prop["minimum"]:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"'{key}' must be >= {prop['minimum']}.",
+                )
             if "maximum" in prop and val > prop["maximum"]:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"'{key}' must be <= {prop['maximum']}.",
+                )
         elif ptype == "boolean":
             if type(val) is not bool:
-                raise ReaderError("INVALID_ARGUMENT")
+                raise ReaderError(
+                    "INVALID_ARGUMENT",
+                    field=key,
+                    detail=f"Expected boolean for '{key}'.",
+                )
         else:
-            raise ReaderError("INVALID_ARGUMENT")
+            raise ReaderError("INVALID_ARGUMENT", field=key)
         validated[key] = val
     return validated
 
@@ -209,7 +258,7 @@ class StdioMCPServer:
             out_stream.flush()
 
     def _handle_request(
-        self, msg: dict[str, Any], out_stream: Any, pool: ThreadPoolExecutor
+        self, msg: dict[str, Any], out_stream: Any, get_pool: Callable[[], Any]
     ) -> None:
         method = msg.get("method")
         msg_id = msg.get("id")
@@ -284,7 +333,7 @@ class StdioMCPServer:
                     with self._inflight_lock:
                         self._inflight.pop(msg_id, None)
 
-            pool.submit(_run_tool)
+            get_pool().submit(_run_tool)
             return
 
         self._send(
@@ -306,9 +355,19 @@ class StdioMCPServer:
             raise ReaderError("INVALID_ARGUMENT")
         inp = in_stream if in_stream is not None else sys.stdin
         out = out_stream if out_stream is not None else sys.stdout
-        with ThreadPoolExecutor(
-            max_workers=self._max_workers, thread_name_prefix="slack-mcp"
-        ) as pool:
+        pool: Any = None
+
+        def _get_pool():
+            nonlocal pool
+            if pool is None:
+                from concurrent.futures import ThreadPoolExecutor
+
+                pool = ThreadPoolExecutor(
+                    max_workers=self._max_workers, thread_name_prefix="slack-mcp"
+                )
+            return pool
+
+        try:
             for raw_line in inp:
                 line = raw_line.strip()
                 if not line:
@@ -326,8 +385,10 @@ class StdioMCPServer:
                     )
                     continue
                 if isinstance(msg, dict):
-                    self._handle_request(msg, out, pool)
-            # Cancel any remaining in-flight tool calls on EOF
+                    self._handle_request(msg, out, _get_pool)
             with self._inflight_lock:
                 for ev in self._inflight.values():
                     ev.set()
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True)

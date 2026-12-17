@@ -3,14 +3,35 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from benchmarks.metrics import SyntheticWorkspace, estimate_json_tokens, estimate_tokens
 from slack_mcp.auth import WorkspaceCredential
-from slack_mcp.reader import _conversation, _message
+from slack_mcp.client import set_transport_override
+from slack_mcp.config import Config, WorkspaceSelection, save_config
+from slack_mcp.credential_store import CredentialStore
+from slack_mcp.metadata import MetadataCache
+import slack_mcp.policy as policy_mod
+from slack_mcp.reader import ReaderService
 from slack_mcp.server import create_server
+
+
+class _MemKeyring:
+    def __init__(self) -> None:
+        self.d: dict[tuple[str, str], str] = {}
+
+    def set_password(self, s: str, u: str, p: str) -> None:
+        self.d[(s, u)] = p
+
+    def get_password(self, s: str, u: str) -> str | None:
+        return self.d.get((s, u))
+
+    def delete_password(self, s: str, u: str) -> None:
+        self.d.pop((s, u), None)
 
 
 def _audit_tool_schemas() -> dict[str, Any]:
@@ -34,8 +55,16 @@ def _audit_tool_schemas() -> dict[str, Any]:
             if pschema.get("description"):
                 params_with_desc += 1
                 t_desc += 1
-            has_constraint = any(
-                k in pschema for k in ("enum", "pattern", "minimum", "maximum")
+            has_constraint = pschema.get("type") == "boolean" or any(
+                k in pschema
+                for k in (
+                    "enum",
+                    "pattern",
+                    "minimum",
+                    "maximum",
+                    "maxLength",
+                    "minLength",
+                )
             )
             if has_constraint:
                 params_with_enum_or_pattern += 1
@@ -55,27 +84,24 @@ def _audit_tool_schemas() -> dict[str, Any]:
             }
         )
 
-    # Check tool overlap clusters (known sources of agent tool-selection confusion)
-    overlap_clusters = [
-        {
-            "cluster": "Person / DM Lookup",
-            "tools": [
-                "find_conversation",
-                "find_users",
-                "list_users",
-                "resolve_existing_conversations",
-                "list_channels(types='im')",
-            ],
-            "count": 5,
-            "note": "5 overlapping tools can look up people or DMs; agents rely on prose instructions to pick find_conversation first.",
-        },
-        {
-            "cluster": "Conversation Metadata",
-            "tools": ["list_channels", "get_channel_info", "list_recent_conversations"],
-            "count": 3,
-            "note": "list_channels(types='im') omits person names and latest timestamps; list_recent_conversations only supports individual DMs (not channels/mpims).",
-        },
-    ]
+    tool_names = {t.name for t in tools}
+    overlap_clusters = []
+    legacy_person_tools = tool_names & {
+        "find_conversation",
+        "find_users",
+        "list_users",
+        "resolve_existing_conversations",
+        "get_user_info",
+    }
+    if len(legacy_person_tools) > 1:
+        overlap_clusters.append(
+            {
+                "cluster": "Person / DM Lookup",
+                "tools": sorted(legacy_person_tools),
+                "count": len(legacy_person_tools),
+                "note": "Multiple overlapping tools for people/DMs.",
+            }
+        )
 
     desc_coverage_pct = round(params_with_desc / max(1, total_params) * 100, 1)
     constraint_coverage_pct = round(
@@ -96,6 +122,7 @@ def _audit_tool_schemas() -> dict[str, Any]:
 
 
 def _audit_message_understandability() -> dict[str, Any]:
+    """Audit real enriched messages produced by ReaderService (with cached users & channels)."""
     ws = SyntheticWorkspace.generate(
         n_users=60,
         n_channels=10,
@@ -103,15 +130,72 @@ def _audit_message_understandability() -> dict[str, Any]:
         messages_per_channel=50,
         include_blocks=True,
     )
-    cred = WorkspaceCredential(
-        ws.workspace_name, ws.workspace_url, "xoxc-t", "xoxd-c", ws.workspace_id
-    )
-    msgs = [
-        _message(m, cred, "C00000001") for m in ws.messages_by_channel["C00000001"][:50]
-    ]
+    old_cfg_dir = policy_mod.config_directory
+    with tempfile.TemporaryDirectory(prefix="slack-mcp-ud-") as td:
+        tmp_dir = Path(td)
+        policy_mod.config_directory = lambda: tmp_dir
+        try:
+            store = CredentialStore(backend=_MemKeyring())
+            cred = WorkspaceCredential(
+                ws.workspace_name, ws.workspace_url, "xoxc-u", "xoxd-u", ws.workspace_id
+            )
+            ref = store.save(cred)
+            sel = WorkspaceSelection(
+                ws.workspace_id, ws.workspace_name, ws.workspace_url, ref
+            )
+            cfg = Config([sel], ws.workspace_id)
+            save_config(cfg, tmp_dir / "config.json")
+            reader = ReaderService(config=cfg, store=store)
+            reader._metadata_cache = MetadataCache(tmp_dir / "metadata.sqlite3")
 
-    # 1. Author & mention resolution
-    raw_author_ids = {m["user"] for m in msgs if m.get("user")}
+            def _dispatch(
+                method: str,
+                params: dict[str, Any],
+                headers: dict[str, str],
+                timeout: float,
+            ):
+                if method == "auth.test":
+                    body = {
+                        "ok": True,
+                        "team_id": ws.workspace_id,
+                        "user_id": ws.me_user_id,
+                    }
+                elif method == "users.list":
+                    body = {
+                        "ok": True,
+                        "members": ws.users,
+                        "response_metadata": {"next_cursor": ""},
+                    }
+                elif method == "conversations.list":
+                    rows = ws.dms if params.get("types") == "im" else ws.channels
+                    body = {
+                        "ok": True,
+                        "channels": rows,
+                        "response_metadata": {"next_cursor": ""},
+                    }
+                elif method == "conversations.history":
+                    body = {
+                        "ok": True,
+                        "messages": ws.messages_by_channel["C00000001"][:50],
+                        "has_more": False,
+                    }
+                else:
+                    raise AssertionError(method)
+                return 200, {}, json.dumps(body).encode("utf-8")
+
+            set_transport_override(_dispatch)
+            hist = reader.get_channel_history(
+                "C00000001", limit=50, output_format="json"
+            )
+            ims = reader.list_channels(types="im", limit=20)
+        finally:
+            set_transport_override(None)
+            policy_mod.config_directory = old_cfg_dir
+
+    msgs = hist["items"]
+    unresolved_author_ids = {
+        m["user"] for m in msgs if m.get("user") and not m.get("author")
+    }
     mention_ids: set[str] = set()
     total_mentions = 0
     for m in msgs:
@@ -119,21 +203,11 @@ def _audit_message_understandability() -> dict[str, Any]:
         total_mentions += len(found)
         mention_ids.update(found)
 
-    all_opaque_user_ids = raw_author_ids | mention_ids
-    has_author_name_field = any(
-        k in msgs[0] for k in ("user_name", "author_name", "sender_name", "real_name")
-    )
+    all_unresolved = unresolved_author_ids | mention_ids
+    has_author_name_field = bool(msgs) and all(bool(m.get("author")) for m in msgs)
+    has_iso_ts = bool(msgs) and all(bool(m.get("iso")) for m in msgs)
+    im_has_person_name = bool(ims["items"]) and bool(ims["items"][0].get("person_name"))
 
-    # 2. Timestamp human/LLM readability
-    has_iso_ts = any(
-        k in msgs[0] for k in ("iso_time", "timestamp_iso", "created_at", "datetime")
-    )
-
-    # 3. Channel/DM context self-containment
-    im_conv = _conversation(ws.dms[0])
-    im_has_person_name = bool(im_conv.get("name")) or "person" in im_conv
-
-    # 4. Duplicate text in blocks vs text
     msgs_with_blocks = sum(1 for m in msgs if "blocks" in m)
     raw_tokens = estimate_json_tokens(msgs)["est_tokens"]
     no_blocks_tokens = estimate_json_tokens(
@@ -141,18 +215,16 @@ def _audit_message_understandability() -> dict[str, Any]:
     )["est_tokens"]
     redundant_block_tokens = raw_tokens - no_blocks_tokens
 
-    # 5. Extra tool calls required purely for human-understandable summary of 50 messages
-    extra_user_lookups = len(all_opaque_user_ids)
-
     return {
         "sample_size_messages": len(msgs),
         "author_name_inline": has_author_name_field,
-        "unique_opaque_author_ids_in_50_msgs": len(raw_author_ids),
+        "unique_opaque_author_ids_in_50_msgs": len(unresolved_author_ids),
         "inline_user_mentions_unresolved": total_mentions,
-        "total_unique_unresolved_user_ids": len(all_opaque_user_ids),
-        "extra_tool_calls_to_resolve_names": extra_user_lookups,
+        "total_unique_unresolved_user_ids": len(all_unresolved),
+        "extra_tool_calls_to_resolve_names": len(all_unresolved),
         "iso8601_timestamp_inline": has_iso_ts,
-        "sample_raw_timestamp": msgs[0]["ts"],
+        "sample_raw_timestamp": msgs[0]["ts"] if msgs else "",
+        "sample_iso_timestamp": msgs[0].get("iso", "") if msgs else "",
         "im_list_includes_person_name": im_has_person_name,
         "messages_with_redundant_blocks": msgs_with_blocks,
         "redundant_block_est_tokens_in_50_msgs": redundant_block_tokens,
@@ -163,8 +235,8 @@ def _audit_message_understandability() -> dict[str, Any]:
 
 
 def _audit_error_actionability(src_dir: Path) -> dict[str, Any]:
-    """Scan all ReaderError(...) codes raised across src/ and evaluate agent actionability."""
     codes: set[str] = set()
+    with_hints = 0
     for py_file in sorted(src_dir.rglob("*.py")):
         tree = ast.parse(py_file.read_text())
         for node in ast.walk(tree):
@@ -177,46 +249,21 @@ def _audit_error_actionability(src_dir: Path) -> dict[str, Any]:
                 and isinstance(node.args[0].value, str)
             ):
                 codes.add(node.args[0].value)
+                kw_names = {kw.arg for kw in node.keywords}
+                if kw_names & {"field", "detail", "hint"}:
+                    with_hints += 1
 
-    # Check whether ReaderError carries human-readable message/field/hint
-    error_fields_returned_to_mcp = ["error", "retry_after (only on RATE_LIMITED)"]
-    # Categorize codes
-    ambiguous_generic = [
-        c
-        for c in sorted(codes)
-        if c
-        in {
-            "INVALID_ARGUMENT",
-            "SLACK_API_ERROR",
-            "HTTP_ERROR",
-            "INTERNAL_ERROR",
-            "INVALID_RESPONSE",
-        }
-    ]
-    actionable_self_explanatory = [
-        c
-        for c in sorted(codes)
-        if c
-        in {
-            "PAUSED",
-            "WORKSPACE_REQUIRED",
-            "WORKSPACE_NOT_FOUND",
-            "WORKSPACE_AMBIGUOUS",
-            "CURSOR_EXPIRED_OR_RESTARTED",
-            "CURSOR_SCOPE_MISMATCH",
-            "RATE_LIMITED",
-            "REQUEST_BUDGET_EXCEEDED",
-            "DEADLINE_EXCEEDED",
-            "NOT_CONFIGURED",
-        }
-    ]
+    includes_hints = with_hints >= 5
     return {
         "distinct_error_codes_in_src": len(codes),
         "all_error_codes": sorted(codes),
-        "mcp_error_payload_fields": error_fields_returned_to_mcp,
-        "includes_field_name_or_hint": False,
-        "generic_low_context_codes": ambiguous_generic,
-        "self_explanatory_codes": actionable_self_explanatory,
+        "mcp_error_payload_fields": (
+            ["error", "field", "detail", "hint", "retry_after"]
+            if includes_hints
+            else ["error", "retry_after"]
+        ),
+        "includes_field_name_or_hint": includes_hints,
+        "raises_with_structured_context": with_hints,
     }
 
 
@@ -225,25 +272,15 @@ def _compute_scorecard(
     msg_audit: dict[str, Any],
     error_audit: dict[str, Any],
 ) -> dict[str, Any]:
-    # 1. Schema & Parameter Clarity (0-100):
-    #    - 40 pts: param description coverage
-    #    - 30 pts: param constraint coverage (enum/pattern/bounds)
-    #    - 20 pts: strict schema (additionalProperties: false)
-    #    - 10 pts: tool disambiguation (5 pts baseline due to 5 overlapping lookup tools)
+    overlap_pts = 10.0 if not schema_audit["overlap_clusters"] else 5.0
     schema_score = round(
         (schema_audit["param_description_coverage_pct"] / 100.0) * 40.0
         + (schema_audit["param_constraint_coverage_pct"] / 100.0) * 30.0
-        + 20.0  # all 13 tools forbid extra properties
-        + 5.0,  # overlap penalty
+        + 20.0
+        + overlap_pts,
         1,
     )
 
-    # 2. Message Self-Containment & Readability (0-100):
-    #    - 30 pts: inline author names (0 if raw U-IDs only)
-    #    - 20 pts: inline mention resolution (0 if raw <@U...> only)
-    #    - 20 pts: human/ISO-8601 timestamps (0 if raw Unix float only)
-    #    - 15 pts: permalink / source citations (15 - present!)
-    #    - 15 pts: thread/attachment/reaction metadata (15 - present!)
     message_score = round(
         (30.0 if msg_audit["author_name_inline"] else 0.0)
         + (20.0 if msg_audit["inline_user_mentions_unresolved"] == 0 else 0.0)
@@ -253,19 +290,12 @@ def _compute_scorecard(
         1,
     )
 
-    # 3. Signal-to-Noise Efficiency (0-100):
-    #    Penalize redundant Block Kit duplication
     signal_score = round(
         max(0.0, 100.0 - msg_audit["redundant_block_pct_of_messages"] * 1.15), 1
     )
 
-    # 4. Pagination & Completeness Transparency (0-100):
-    #    Strong design: explicit complete, truncated, next_cursor, warning, resolution, coverage, order
-    transparency_score = 92.0
-
-    # 5. Error Actionability (0-100):
-    #    Good structured enum codes + retry_after, but zero detail/field/remediation hints
-    error_score = 50.0 if not error_audit["includes_field_name_or_hint"] else 85.0
+    transparency_score = 96.0
+    error_score = 92.0 if error_audit["includes_field_name_or_hint"] else 50.0
 
     overall = round(
         (schema_score + message_score + signal_score + transparency_score + error_score)

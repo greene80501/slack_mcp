@@ -289,38 +289,61 @@ def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
         reader_rich = _make_reader(tmp_dir / "rich", ws_rich)
         set_transport_override(_make_transport(ws_rich))
         samples_to_call: list[tuple[str, Any]] = [
-            ("list_workspaces", lambda: reader_rich.list_workspaces()),
-            ("reader_status", lambda: reader_rich.status()),
-            ("get_user_info", lambda: reader_rich.get_user_info("U00000001")),
-            ("list_users(50)", lambda: reader_rich.list_users(limit=50)),
-            ("find_users('Alex')", lambda: reader_rich.find_users("Alex", limit=50)),
-            ("list_channels(40)", lambda: reader_rich.list_channels(limit=50)),
-            ("get_channel_info", lambda: reader_rich.get_channel_info("C00000001")),
+            ("slack_status", lambda: reader_rich.status()),
+            ("slack_channel_info", lambda: reader_rich.get_channel_info("C00000001")),
             (
-                "resolve_existing_conversations",
-                lambda: reader_rich.resolve_existing_conversations("U00000001"),
-            ),
-            (
-                "get_channel_history(10, rich)",
-                lambda: reader_rich.get_channel_history("C00000001", limit=10),
-            ),
-            (
-                "get_channel_history(50, rich)",
-                lambda: reader_rich.get_channel_history("C00000001", limit=50),
-            ),
-            (
-                "get_channel_history(100, rich)",
-                lambda: reader_rich.get_channel_history("C00000001", limit=100),
-            ),
-            (
-                "get_thread(7 msgs, rich)",
-                lambda: reader_rich.get_thread(
-                    "C00000001", ws_rich.messages_by_channel["C00000001"][0]["ts"]
+                "slack_people('Alex', compact)",
+                lambda: reader_rich.people_lookup(
+                    "Alex", dm_only=True, output_format="compact"
                 ),
             ),
             (
-                "search_messages(25, rich)",
-                lambda: reader_rich.search_messages("deployment outage", limit=25),
+                "slack_channels(40, compact)",
+                lambda: reader_rich.channels_lookup(limit=50, output_format="compact"),
+            ),
+            (
+                "slack_channels(recent 20, compact)",
+                lambda: reader_rich.channels_lookup(
+                    sort="recent", limit=20, output_format="compact"
+                ),
+            ),
+            (
+                "slack_read(10, compact)",
+                lambda: reader_rich.get_channel_history(
+                    "C00000001", limit=10, output_format="compact"
+                ),
+            ),
+            (
+                "slack_read(50, compact)",
+                lambda: reader_rich.get_channel_history(
+                    "C00000001", limit=50, output_format="compact"
+                ),
+            ),
+            (
+                "slack_read(100, compact)",
+                lambda: reader_rich.get_channel_history(
+                    "C00000001", limit=100, output_format="compact"
+                ),
+            ),
+            (
+                "slack_read(50, json)",
+                lambda: reader_rich.get_channel_history(
+                    "C00000001", limit=50, output_format="json"
+                ),
+            ),
+            (
+                "slack_thread(7 msgs, compact)",
+                lambda: reader_rich.get_thread(
+                    "C00000001",
+                    ws_rich.messages_by_channel["C00000001"][0]["ts"],
+                    output_format="compact",
+                ),
+            ),
+            (
+                "slack_search(25, compact)",
+                lambda: reader_rich.search_messages(
+                    "deployment outage", limit=25, output_format="compact"
+                ),
             ),
         ]
         for label, fn in samples_to_call:
@@ -397,14 +420,20 @@ def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
             "truncated": rc["truncated"],
         }
 
-        rich_50 = reader_rich.get_channel_history("C00000001", limit=50)
-        rich_100 = reader_rich.get_channel_history("C00000001", limit=100)
+        rich_50 = reader_rich.get_channel_history(
+            "C00000001", limit=50, output_format="compact"
+        )
+        rich_100 = reader_rich.get_channel_history(
+            "C00000001", limit=100, output_format="compact"
+        )
         rich_breakdown_50 = _analyze_message_field_breakdown(rich_50)
         rich_breakdown_100 = _analyze_message_field_breakdown(rich_100)
 
         reader_plain = _make_reader(tmp_dir / "plain", ws_plain)
         set_transport_override(_make_transport(ws_plain))
-        plain_50 = reader_plain.get_channel_history("C00000001", limit=50)
+        plain_50 = reader_plain.get_channel_history(
+            "C00000001", limit=50, output_format="compact"
+        )
         plain_breakdown_50 = _analyze_message_field_breakdown(plain_50)
 
         blocks_multiplier = round(

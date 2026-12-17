@@ -178,10 +178,10 @@ def _render_markdown(data: dict[str, Any]) -> str:
             "| Dimension | Score / 100 | Key Finding |",
             "|---|---:|---|",
             f"| Schema & Parameter Clarity | {ud['scorecard']['dimensions']['schema_and_param_clarity']} | `{ud['schema_audit']['params_with_description']}/{ud['schema_audit']['total_parameters']}` ({ud['schema_audit']['param_description_coverage_pct']}%) params have descriptions; `{len(ud['schema_audit']['opaque_unconstrained_string_params'])}` unconstrained string params |",
-            f"| Message Self-Containment | {ud['scorecard']['dimensions']['message_self_containment']} | Raw `U...` author IDs & `<@U...>` mentions (`{ud['message_understandability']['extra_tool_calls_to_resolve_names']}` extra lookups per 50 msgs); raw epoch `ts` (`{ud['message_understandability']['sample_raw_timestamp']}`) with no ISO-8601 |",
+            f"| Message Self-Containment | {ud['scorecard']['dimensions']['message_self_containment']} | Inline author names={ud['message_understandability']['author_name_inline']}, ISO-8601={ud['message_understandability']['iso8601_timestamp_inline']}, unresolved mentions={ud['message_understandability']['inline_user_mentions_unresolved']}, extra lookups/50 msgs={ud['message_understandability']['extra_tool_calls_to_resolve_names']} |",
             f"| Signal-to-Noise Efficiency | {ud['scorecard']['dimensions']['signal_to_noise_efficiency']} | Redundant `blocks` consume `{ud['message_understandability']['redundant_block_pct_of_messages']}%` of message tokens (`{ud['message_understandability']['redundant_block_est_tokens_in_50_msgs']:,}` tokens in 50 msgs) |",
             f"| Completeness Transparency | {ud['scorecard']['dimensions']['completeness_transparency']} | Explicit `complete`, `truncated`, `next_cursor`, `warning`, `resolution`, `coverage`, `order` |",
-            f"| Error Actionability | {ud['scorecard']['dimensions']['error_actionability']} | `{ud['error_actionability']['distinct_error_codes_in_src']}` enum codes; returns only `error` (+ `retry_after`) with zero field name or remediation hint |",
+            f"| Error Actionability | {ud['scorecard']['dimensions']['error_actionability']} | `{ud['error_actionability']['distinct_error_codes_in_src']}` enum codes; fields={ud['error_actionability']['mcp_error_payload_fields']} |",
             "",
         ]
     )

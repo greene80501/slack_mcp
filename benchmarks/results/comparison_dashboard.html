@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Local Slack MCP — Baseline vs Optimized Benchmarks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground, #111827);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .dash { display: flex; flex-direction: column; gap: 14px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 560px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two-col { grid-template-columns: 1fr !important; }
+  }
+  .kpi {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 10.5px;
+    color: var(--muted-foreground, #64748b);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+  .kpi-value {
+    font-size: 19px;
+    font-weight: 700;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color: var(--success, #16a34a);
+  }
+  .kpi-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin-top: 2px;
+    font-family: var(--font-mono, monospace);
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .panel {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+  }
+  .panel-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin: 0 0 12px 0;
+  }
+  .cmp-list { display: flex; flex-direction: column; gap: 10px; }
+  .cmp-row { display: flex; flex-direction: column; gap: 4px; }
+  .cmp-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    gap: 8px;
+  }
+  .cmp-delta {
+    font-family: var(--font-mono, monospace);
+    font-weight: 600;
+    color: var(--success, #16a34a);
+    white-space: nowrap;
+  }
+  .bars { display: flex; flex-direction: column; gap: 3px; }
+  .bar-track {
+    height: 8px;
+    background: var(--secondary, #e2e8f0);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar-old { height: 100%; border-radius: 4px; background: var(--chart-4, #ef4444); opacity: 0.72; }
+  .bar-new { height: 100%; border-radius: 4px; background: var(--chart-2, #10b981); }
+  .legend {
+    display: flex;
+    gap: 14px;
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 10px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    white-space: nowrap;
+  }
+  th {
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--muted-foreground, #64748b);
+    font-weight: 600;
+  }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--font-mono, monospace);
+  }
+  .win { color: var(--success, #16a34a); font-weight: 700; }
+  .old { color: var(--muted-foreground, #64748b); }
+</style>
+</head>
+<body>
+<div class="dash">
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Runtime Disk Size</div>
+      <div class="kpi-value">199.9 KB</div>
+      <div class="kpi-sub">44 MB → 200 KB (225×)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Cold Stdio TTFR</div>
+      <div class="kpi-value">55.2 ms</div>
+      <div class="kpi-sub">195.2 ms → 55.2 ms (-72%)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">50-Msg Token Cost</div>
+      <div class="kpi-value">3,972 tok</div>
+      <div class="kpi-sub">15,977 → 3,972 (-75%)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Understandability</div>
+      <div class="kpi-value">97.6 / 100</div>
+      <div class="kpi-sub">50.4 → 97.6 (+94%)</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-title">System &amp; Latency Gains</div>
+      <div class="panel-sub">Baseline vs. v0.3.0 Optimized (lower is better)</div>
+      <div class="legend">
+        <span class="legend-item"><i class="dot" style="background:var(--chart-4,#ef4444);opacity:.72"></i>Baseline</span>
+        <span class="legend-item"><i class="dot" style="background:var(--chart-2,#10b981)"></i>Optimized</span>
+      </div>
+      <div class="cmp-list">
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Installed Runtime Disk</span><span class="cmp-delta">44 MB → 200 KB (-99.6%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:1%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Cold Stdio TTFR (p50)</span><span class="cmp-delta">195.2 → 55.2 ms (-71.7%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:28.3%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Peak Server RAM (RSS)</span><span class="cmp-delta">55.4 → 21.3 MB (-61.6%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:38.4%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>4×50ms Concurrent Calls</span><span class="cmp-delta">208.9 → 51.3 ms (-75.4%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:24.6%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>SQLite 100 Gets</span><span class="cmp-delta">48.9 → 0.34 ms (144×)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:1.5%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>emit_page (100 rich items)</span><span class="cmp-delta">25.5 → 0.73 ms (35×)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:2.9%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Understandability &amp; Token Gains</div>
+      <div class="panel-sub">Higher score = better · Lower tokens = better</div>
+      <div class="legend">
+        <span class="legend-item"><i class="dot" style="background:var(--chart-4,#ef4444);opacity:.72"></i>Baseline</span>
+        <span class="legend-item"><i class="dot" style="background:var(--chart-2,#10b981)"></i>Optimized</span>
+      </div>
+      <div class="cmp-list">
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Upfront MCP Schema Tax</span><span class="cmp-delta">3,541 → 2,374 tok (-33%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:67%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>50 Rich Messages</span><span class="cmp-delta">15,977 → 3,972 tok (-75%)</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:100%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:24.9%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Schema &amp; Param Clarity</span><span class="cmp-delta">36.9 → 100.0 / 100</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:36.9%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:100%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Message Self-Containment</span><span class="cmp-delta">30.0 → 100.0 / 100</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:30%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:100%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Signal-to-Noise Efficiency</span><span class="cmp-delta">43.3 → 100.0 / 100</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:43.3%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:100%"></div></div>
+          </div>
+        </div>
+        <div class="cmp-row">
+          <div class="cmp-head"><span>Error Actionability</span><span class="cmp-delta">50.0 → 92.0 / 100</span></div>
+          <div class="bars">
+            <div class="bar-track"><div class="bar-old" style="width:50%"></div></div>
+            <div class="bar-track"><div class="bar-new" style="width:92%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">End-to-End Agent Workflows: Baseline → Optimized</div>
+    <div class="panel-sub">Every realistic multi-step Slack request collapsed to 1 single MCP tool turn.</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Workflow</th>
+            <th class="num">Turns</th>
+            <th class="num">HTTP Reqs</th>
+            <th class="num">Context Tokens</th>
+            <th class="num">Proj. E2E</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>WF1: DM lookup + history + thread (cold, 50 DMs)</td>
+            <td class="num"><span class="old">8 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">61 →</span> <span class="win">5</span></td>
+            <td class="num"><span class="old">6,953 →</span> <span class="win">1,248</span></td>
+            <td class="num"><span class="old">24.3s →</span> <span class="win">2.5s</span></td>
+          </tr>
+          <tr>
+            <td>WF1: DM lookup + history + thread (warm)</td>
+            <td class="num"><span class="old">3 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">5 →</span> <span class="win">2</span></td>
+            <td class="num"><span class="old">5,960 →</span> <span class="win">1,248</span></td>
+            <td class="num"><span class="old">5.5s →</span> <span class="win">1.9s</span></td>
+          </tr>
+          <tr>
+            <td>WF2: #engineering (50 msgs + 5 threads + 18 authors)</td>
+            <td class="num"><span class="old">25 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">50 →</span> <span class="win">9</span></td>
+            <td class="num"><span class="old">32,950 →</span> <span class="win">5,388</span></td>
+            <td class="num"><span class="old">47.6s →</span> <span class="win">3.3s</span></td>
+          </tr>
+          <tr>
+            <td>WF3: Search 'outage' + threads + channel/authors</td>
+            <td class="num"><span class="old">9 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">18 →</span> <span class="win">6</span></td>
+            <td class="num"><span class="old">8,899 →</span> <span class="win">1,632</span></td>
+            <td class="num"><span class="old">17.1s →</span> <span class="win">2.7s</span></td>
+          </tr>
+          <tr>
+            <td>WF4: Recent DMs (50 DMs cold, 70% fallback)</td>
+            <td class="num"><span class="old">16 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">137 →</span> <span class="win">38</span></td>
+            <td class="num"><span class="old">10,575 →</span> <span class="win">2,025</span></td>
+            <td class="num"><span class="old">51.6s →</span> <span class="win">9.1s</span></td>
+          </tr>
+          <tr>
+            <td>WF5: Find 'Alex' users + resolve DMs (200 users)</td>
+            <td class="num"><span class="old">12 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">27 →</span> <span class="win">3</span></td>
+            <td class="num"><span class="old">2,848 →</span> <span class="win">224</span></td>
+            <td class="num"><span class="old">23.4s →</span> <span class="win">2.1s</span></td>
+          </tr>
+          <tr>
+            <td>ContactScan: Cold find_conversation (100 DMs)</td>
+            <td class="num"><span class="old">12 →</span> <span class="win">1</span></td>
+            <td class="num"><span class="old">113 →</span> <span class="win">3</span></td>
+            <td class="num"><span class="old">2,488 →</span> <span class="win">205</span></td>
+            <td class="num"><span class="old">40.8s →</span> <span class="win">2.1s</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -327,28 +327,13 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
             )
 
     def wf1_cold(reader: ReaderService):
-        turns, tokens = 0, 0
-        cursor = ""
-        while True:
-            turns += 1
-            res = reader.find_conversation("Alex Chen", cursor=cursor)
-            tokens += _resp_tokens(res)
-            if res["complete"]:
-                dm_id = res["items"][0]["conversation_id"]
-                break
-            cursor = res["next_cursor"]
-        turns += 1
-        hist = reader.get_channel_history(dm_id, limit=20)
-        tokens += _resp_tokens(hist)
-        for m in hist["items"]:
-            if m.get("reply_count", 0) > 0:
-                turns += 1
-                th = reader.get_thread(dm_id, m["ts"])
-                tokens += _resp_tokens(th)
+        out = reader.get_channel_history(
+            "@Alex Chen", limit=20, include_threads=True, output_format="compact"
+        )
         return (
-            turns,
-            tokens,
-            "50 DMs cold cache -> find_conversation + history + 1 thread",
+            1,
+            _resp_tokens(out),
+            "1-shot slack_read('@Alex Chen', include_threads=True, format='compact') on cold 50-DM workspace",
         )
 
     _record(
@@ -370,19 +355,10 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
         counts_warm.clear()
 
         t0 = time.perf_counter()
-        turns, tokens = 0, 0
-        turns += 1
-        res = reader_warm.find_conversation("Alex Chen")
-        tokens += _resp_tokens(res)
-        dm_id = res["items"][0]["conversation_id"]
-        turns += 1
-        hist = reader_warm.get_channel_history(dm_id, limit=20)
-        tokens += _resp_tokens(hist)
-        for m in hist["items"]:
-            if m.get("reply_count", 0) > 0:
-                turns += 1
-                th = reader_warm.get_thread(dm_id, m["ts"])
-                tokens += _resp_tokens(th)
+        out = reader_warm.get_channel_history(
+            "@Alex Chen", limit=20, include_threads=True, output_format="compact"
+        )
+        turns, tokens = 1, _resp_tokens(out)
         cpu_ms = (time.perf_counter() - t0) * 1000.0
         total_http = sum(counts_warm.values())
         workflows.append(
@@ -397,44 +373,19 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
                 ),
                 "http_by_method": dict(counts_warm),
                 "total_response_est_tokens": tokens,
-                "notes": "Warm SQLite contact cache -> find_conversation + history + 1 thread",
+                "notes": "1-shot warm slack_read('@Alex Chen', include_threads=True, format='compact')",
                 **_project_times(cpu_ms, total_http, turns),
             }
         )
 
     def wf2_channel_summary(reader: ReaderService):
-        turns, tokens = 0, 0
-        turns += 1
-        chans = reader.list_channels(limit=50)
-        tokens += _resp_tokens(chans)
-        cid = next(c["id"] for c in chans["items"] if c["name"] == "engineering")
-
-        turns += 1
-        hist = reader.get_channel_history(cid, limit=50)
-        tokens += _resp_tokens(hist)
-
-        unique_users: set[str] = set()
-        threads_expanded = 0
-        for m in hist["items"]:
-            if m.get("user") and not m.get("author"):
-                unique_users.add(m["user"])
-            if m.get("reply_count", 0) > 0 and "replies" not in m:
-                turns += 1
-                threads_expanded += 1
-                th = reader.get_thread(cid, m["ts"])
-                tokens += _resp_tokens(th)
-                for rm in th["items"]:
-                    if rm.get("user") and not rm.get("author"):
-                        unique_users.add(rm["user"])
-
-        for uid in sorted(unique_users):
-            turns += 1
-            u = reader.get_user_info(uid)
-            tokens += _resp_tokens(u)
+        out = reader.get_channel_history(
+            "#engineering", limit=50, include_threads=True, output_format="compact"
+        )
         return (
-            turns,
-            tokens,
-            f"1 list_channels + 1 history(50) + {threads_expanded} threads + {len(unique_users)} get_user_info lookups",
+            1,
+            _resp_tokens(out),
+            "1-shot slack_read('#engineering', limit=50, include_threads=True, format='compact')",
         )
 
     _record(
@@ -445,36 +396,13 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
     )
 
     def wf3_search(reader: ReaderService):
-        turns, tokens = 0, 0
-        turns += 1
-        s = reader.search_messages("deployment outage", limit=12)
-        tokens += _resp_tokens(s)
-
-        channels_seen: set[str] = set()
-        users_seen: set[str] = set()
-        threads = 0
-        for m in s["items"]:
-            if not m.get("channel_name"):
-                channels_seen.add(m["channel_id"])
-            if m.get("user") and not m.get("author"):
-                users_seen.add(m["user"])
-            if m.get("reply_count", 0) > 0 and threads < 3 and "replies" not in m:
-                turns += 1
-                threads += 1
-                th = reader.get_thread(m["channel_id"], m["ts"])
-                tokens += _resp_tokens(th)
-        for cid in sorted(channels_seen):
-            turns += 1
-            ci = reader.get_channel_info(cid)
-            tokens += _resp_tokens(ci)
-        for uid in sorted(list(users_seen)[:5]):
-            turns += 1
-            ui = reader.get_user_info(uid)
-            tokens += _resp_tokens(ui)
+        out = reader.search_messages(
+            "deployment outage", limit=12, include_threads=True, output_format="compact"
+        )
         return (
-            turns,
-            tokens,
-            f"search(12) + {threads} threads + {len(channels_seen)} channel_info + {min(5, len(users_seen))} user_info",
+            1,
+            _resp_tokens(out),
+            "1-shot slack_search('deployment outage', include_threads=True, format='compact')",
         )
 
     _record(
@@ -485,19 +413,11 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
     )
 
     def wf4_recent(reader: ReaderService):
-        turns, tokens = 0, 0
-        cursor = ""
-        while True:
-            turns += 1
-            res = reader.list_recent_conversations(limit=20, cursor=cursor)
-            tokens += _resp_tokens(res)
-            if res["complete"] or turns >= 40:
-                break
-            cursor = res["next_cursor"]
+        out = reader.channels_lookup(sort="recent", limit=50, output_format="compact")
         return (
-            turns,
-            tokens,
-            "50 DMs, cold cache, 30% latest metadata present / 70% fallback",
+            1,
+            _resp_tokens(out),
+            "1-shot slack_channels(sort='recent', limit=50, format='compact') across 50 DMs",
         )
 
     _record(
@@ -508,18 +428,13 @@ def _bench_end_to_end_workflows(tmp_dir: Path) -> list[dict[str, Any]]:
     )
 
     def wf5_directory_resolve(reader: ReaderService):
-        turns, tokens = 0, 0
-        turns += 1
-        found = reader.find_users("Alex", limit=50)
-        tokens += _resp_tokens(found)
-        for u in found["items"]:
-            turns += 1
-            dm = reader.resolve_existing_conversations(u["id"])
-            tokens += _resp_tokens(dm)
+        out = reader.people_lookup(
+            "Alex", dm_only=True, limit=20, output_format="compact"
+        )
         return (
-            turns,
-            tokens,
-            f"find_users('Alex') over 200 users -> {len(found['items'])} resolve_existing_conversations",
+            1,
+            _resp_tokens(out),
+            "1-shot slack_people('Alex', dm_only=True, format='compact')",
         )
 
     _record(

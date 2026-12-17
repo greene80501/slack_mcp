@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import http.client
 import json
 import queue
-import ssl
 import time
 from typing import Any, Callable
 from urllib.parse import urlencode
@@ -37,7 +35,7 @@ _SAFE_ERRORS = frozenset(
     }
 )
 
-_SSL_CONTEXT: ssl.SSLContext | None = None
+_SSL_CONTEXT: Any = None
 # Optional test/benchmark transport override: fn(method, params, headers, timeout) -> (status, headers_dict, body_bytes)
 _TRANSPORT_OVERRIDE: (
     Callable[
@@ -62,9 +60,11 @@ def set_transport_override(
     _TRANSPORT_OVERRIDE = fn
 
 
-def _get_ssl_context() -> ssl.SSLContext:
+def _get_ssl_context():
     global _SSL_CONTEXT
     if _SSL_CONTEXT is None:
+        import ssl
+
         _SSL_CONTEXT = ssl.create_default_context()
     return _SSL_CONTEXT
 
@@ -85,9 +85,7 @@ class SlackClient:
             "Content-Type": "application/x-www-form-urlencoded",
             "Connection": "keep-alive",
         }
-        self._pool: queue.LifoQueue[http.client.HTTPSConnection] = queue.LifoQueue(
-            maxsize=pool_size
-        )
+        self._pool: queue.LifoQueue[Any] = queue.LifoQueue(maxsize=pool_size)
 
     def __enter__(self) -> SlackClient:
         return self
@@ -106,7 +104,7 @@ class SlackClient:
             except Exception:
                 pass
 
-    def _acquire_conn(self, timeout: float) -> http.client.HTTPSConnection:
+    def _acquire_conn(self, timeout: float):
         try:
             conn = self._pool.get_nowait()
             conn.timeout = timeout
@@ -114,11 +112,13 @@ class SlackClient:
                 conn.sock.settimeout(timeout)
             return conn
         except queue.Empty:
+            import http.client
+
             return http.client.HTTPSConnection(
                 "slack.com", 443, timeout=timeout, context=_get_ssl_context()
             )
 
-    def _release_conn(self, conn: http.client.HTTPSConnection) -> None:
+    def _release_conn(self, conn: Any) -> None:
         try:
             self._pool.put_nowait(conn)
         except queue.Full:
@@ -136,6 +136,8 @@ class SlackClient:
     ) -> tuple[int, dict[str, str], bytes]:
         if _TRANSPORT_OVERRIDE is not None:
             return _TRANSPORT_OVERRIDE(selected.value, params, self._headers, timeout)
+
+        import http.client
 
         encoded_body = urlencode(
             {
