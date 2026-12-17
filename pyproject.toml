@@ -1,0 +1,41 @@
+[project]
+name = "slack-mcp"
+version = "0.2.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    # mcp 2.0.0 removed/relocated mcp.server.fastmcp, which server.py and
+    # every tools/*.py module import directly (see issue #26). Bumping past
+    # <2.0.0 requires confirming fastmcp's new import path first.
+    "mcp>=1.0.0,<2.0.0",
+    "httpx>=0.27",
+    "keyring>=25,<26",
+    "tomlkit>=0.13,<1",
+]
+
+[project.optional-dependencies]
+setup = [
+    "slacktokens @ git+https://github.com/hraftery/slacktokens.git@69d8760b7dfbb8034a4548a2299368a46d4da663",
+]
+dev = [
+    "black>=24,<27",
+    "pytest>=8",
+    "respx>=0.21",
+]
+
+[project.scripts]
+local-slack-mcp = "slack_mcp.cli:main"
+slack-mcp-server = "slack_mcp.server:main"
+slack-mcp-setup  = "slack_mcp.setup:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/slack_mcp"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
