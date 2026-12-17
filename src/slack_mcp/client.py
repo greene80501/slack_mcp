@@ -224,11 +224,24 @@ class SlackClient:
                 raise ReaderError("INVALID_RESPONSE")
             if data.get("ok") is not True:
                 code = data.get("error")
-                raise ReaderError(
+                safe_code = (
                     code
                     if isinstance(code, str) and code in _SAFE_ERRORS
                     else "SLACK_API_ERROR"
                 )
+                hint = (
+                    "Slack session expired or invalid. Run `~/.local/bin/local-slack-mcp refresh --quit-slack --reopen` in a terminal to refresh credentials."
+                    if safe_code
+                    in {
+                        "invalid_auth",
+                        "not_authed",
+                        "token_revoked",
+                        "token_expired",
+                        "account_inactive",
+                    }
+                    else None
+                )
+                raise ReaderError(safe_code, hint=hint)
             return data
         raise ReaderError("RATE_LIMITED")
 
