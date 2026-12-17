@@ -218,8 +218,29 @@ class StdioMCPServer:
             value = spec.handler(**validated)
             if isinstance(value, str):
                 text = value
-                if len(text.encode("utf-8")) > 200 * 1024:
-                    raise ReaderError("RESPONSE_TOO_LARGE")
+                max_wire = 200 * 1024
+                if (
+                    len(json.dumps(text, ensure_ascii=False).encode("utf-8")) + 192
+                    > max_wire
+                ):
+                    # Trim compact transcript cleanly to stay safely within the 200 KiB MCP envelope
+                    suffix = "\n[truncated to 200 KiB wire budget]"
+                    lo, hi = 0, len(text)
+                    while lo < hi:
+                        mid = (lo + hi + 1) // 2
+                        if (
+                            len(
+                                json.dumps(
+                                    text[:mid] + suffix, ensure_ascii=False
+                                ).encode("utf-8")
+                            )
+                            + 192
+                            <= max_wire
+                        ):
+                            lo = mid
+                        else:
+                            hi = mid - 1
+                    text = text[:lo] + suffix
             else:
                 if wire_size(value) > 200 * 1024:
                     raise ReaderError("RESPONSE_TOO_LARGE")

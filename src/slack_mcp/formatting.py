@@ -72,9 +72,11 @@ def _fmt_size(size: int | None) -> str:
     return f"{size}B"
 
 
-def _permalink_suffix(permalink: str | None) -> str:
+def _permalink_suffix(permalink: str | None, include_channel: bool = False) -> str:
     if not permalink:
         return ""
+    if include_channel and "/archives/" in permalink:
+        return permalink[permalink.find("/archives/") + len("/archives/") :]
     idx = permalink.rfind("/p")
     return permalink[idx + 1 :] if idx != -1 else permalink
 
@@ -84,7 +86,7 @@ def _format_message_line(
 ) -> str:
     iso = msg.get("iso") or ts_to_iso(msg.get("ts")) or msg.get("ts", "")
     author = msg.get("author") or msg.get("user") or msg.get("bot_id") or "unknown"
-    p_ref = _permalink_suffix(msg.get("permalink"))
+    p_ref = _permalink_suffix(msg.get("permalink"), include_channel=include_channel)
     ch_tag = ""
     if include_channel:
         cname = msg.get("channel_name")
@@ -146,7 +148,9 @@ def format_messages_compact(page: dict[str, Any]) -> str:
         elif include_channel and "/archives/" in first_link:
             base_url = first_link[: first_link.find("/archives/") + len("/archives/")]
     if page.get("channel_name"):
-        ch_label = f"#{page['channel_name']} ({scope.get('channel', '')}) | "
+        cname = str(page["channel_name"])
+        prefix = "" if cname.startswith("DM:") else "#"
+        ch_label = f"{prefix}{cname} ({scope.get('channel', '')}) | "
     elif scope.get("channel"):
         ch_label = f"{scope['channel']} | "
     elif scope.get("query"):
@@ -210,9 +214,9 @@ def format_channels_compact(page: dict[str, Any]) -> str:
                 out.append(f"- {cid} | DM: {pname} ({c.get('user', '')})")
             else:
                 kind = (
-                    "private"
-                    if c.get("is_private")
-                    else ("mpim" if c.get("is_mpim") else "public")
+                    "mpim"
+                    if c.get("is_mpim")
+                    else ("private" if c.get("is_private") else "public")
                 )
                 members = (
                     f" | {c['num_members']} members" if c.get("num_members") else ""

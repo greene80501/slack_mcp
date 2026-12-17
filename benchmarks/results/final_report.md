@@ -1,8 +1,8 @@
 # Local Slack MCP — Comprehensive Baseline Benchmark Report
 
-- **Timestamp (UTC)**: `2026-12-17T14:49:43.437265+00:00`
+- **Timestamp (UTC)**: `2026-12-17T15:30:32.160396+00:00`
 - **Python**: `3.11.16` on `Darwin 27.0.0 (arm64)`
-- **Git SHA**: `0e004f2`
+- **Git SHA**: `e983cfc`
 
 ---
 
@@ -10,20 +10,20 @@
 
 | Stage | p50 (ms) | Mean (ms) | p95 (ms) |
 |---|---:|---:|---:|
-| Cold Python `import sys` | 27.485 | 26.486 | 30.583 |
-| Cold `import slack_mcp.policy` | 39.354 | 39.848 | 42.817 |
-| Cold `import slack_mcp.reader` | 55.719 | 55.991 | 57.652 |
-| Cold `import slack_mcp.mcp_stdio` | 48.978 | 46.434 | 49.799 |
-| Cold `import slack_mcp.server` | 66.062 | 63.27 | 68.368 |
-| In-process `create_server()` (13 tools + rebuild) | 0.009 | 0.011 | 0.017 |
-| Dev stdio: spawn -> `initialize` | 39.888 | 40.639 | 42.722 |
-| Dev stdio: `list_tools()` | 0.719 | 0.775 | 1.145 |
-| Dev stdio: first call (`reader_status`) | 12.96 | 13.311 | 14.57 |
-| Dev stdio: **Total Time-to-First-Tool-Result** | **55.216** | **54.726** | **57.344** |
-| Installed runtime (`~/.local/bin`): **Total TTFR** | **339.113** | **358.696** | **481.645** |
+| Cold Python `import sys` | 21.392 | 21.671 | 22.792 |
+| Cold `import slack_mcp.policy` | 30.775 | 31.302 | 32.662 |
+| Cold `import slack_mcp.reader` | 44.479 | 44.863 | 49.977 |
+| Cold `import slack_mcp.mcp_stdio` | 36.228 | 36.436 | 37.642 |
+| Cold `import slack_mcp.server` | 37.438 | 37.091 | 38.873 |
+| In-process `create_server()` (13 tools + rebuild) | 0.007 | 0.055 | 0.013 |
+| Dev stdio: spawn -> `initialize` | 34.409 | 32.998 | 35.684 |
+| Dev stdio: `list_tools()` | 0.444 | 0.55 | 0.886 |
+| Dev stdio: first call (`reader_status`) | 8.551 | 8.806 | 9.642 |
+| Dev stdio: **Total Time-to-First-Tool-Result** | **43.404** | **42.355** | **45.775** |
+| Installed runtime (`~/.local/bin`): **Total TTFR** | **84.508** | **91.973** | **130.597** |
 
-- **Peak Server Memory (RSS)**: `21.3 MB`
-- **Installed Runtime Disk Size**: `199.9 KB` (baseline was `45,056 KB` / `44 MB`)
+- **Peak Server Memory (RSS)**: `21.28 MB`
+- **Installed Runtime Disk Size**: `199.7 KB` (baseline was `45,056 KB` / `44 MB`)
 
 ---
 
@@ -62,7 +62,7 @@
 | `slack_read(100, compact)` | 10 | 25,790 | 25,790 | 7,863 | 786.3 |
 | `slack_read(50, json)` | 50 | 23,957 | 26,140 | 9,501 | 190.0 |
 | `slack_thread(7 msgs, compact)` | 7 | 1,281 | 1,281 | 467 | 46.7 |
-| `slack_search(25, compact)` | 25 | 6,927 | 6,927 | 2,099 | 209.9 |
+| `slack_search(25, compact)` | 25 | 7,177 | 7,177 | 2,224 | 222.4 |
 | `find_conversation('Alex', 3 matches)` | 3 | 920 | 1,237 | 401 | 133.7 |
 | `list_recent_conversations(20)` | 20 | 7,351 | 8,566 | 3,532 | 176.6 |
 
@@ -74,33 +74,33 @@
 
 | Scenario | DMs | MCP Turns | Total HTTP | `auth.test` % | Total Tokens | Proj. Net (200ms RTT) | Proj. E2E (+1.5s/turn) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| find_conversation (cold) | 10 | 1 | 3 | 33.3% | 205 | 0.61s | 2.11s |
+| find_conversation (cold) | 10 | 1 | 3 | 33.3% | 205 | 0.6s | 2.1s |
 | find_conversation (warm) | 10 | 1 | 0 | 0.0% | 205 | 0.0s | 1.5s |
 | list_recent_conversations (warm profiles, no latest -> info+history fallback) | 10 | 1 | 10 | 0.0% | 1,497 | 2.0s | 3.5s |
 | list_recent_conversations (cold, Slack provides latest) | 10 | 1 | 3 | 33.3% | 1,817 | 0.6s | 2.1s |
 | find_conversation (cold) | 25 | 1 | 3 | 33.3% | 205 | 0.6s | 2.1s |
 | find_conversation (warm) | 25 | 1 | 0 | 0.0% | 205 | 0.0s | 1.5s |
-| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 25 | 2 | 25 | 0.0% | 3,724 | 5.0s | 8.0s |
+| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 25 | 2 | 25 | 0.0% | 3,731 | 5.0s | 8.0s |
 | list_recent_conversations (cold, Slack provides latest) | 25 | 2 | 3 | 33.3% | 4,525 | 0.6s | 3.6s |
 | find_conversation (cold) | 50 | 1 | 3 | 33.3% | 205 | 0.6s | 2.1s |
 | find_conversation (warm) | 50 | 1 | 0 | 0.0% | 205 | 0.0s | 1.5s |
-| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 50 | 3 | 50 | 0.0% | 7,358 | 10.01s | 14.51s |
-| list_recent_conversations (cold, Slack provides latest) | 50 | 3 | 3 | 33.3% | 8,944 | 0.61s | 5.11s |
-| find_conversation (cold) | 100 | 1 | 3 | 33.3% | 205 | 0.61s | 2.11s |
+| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 50 | 3 | 50 | 0.0% | 7,347 | 10.0s | 14.5s |
+| list_recent_conversations (cold, Slack provides latest) | 50 | 3 | 3 | 33.3% | 8,950 | 0.61s | 5.11s |
+| find_conversation (cold) | 100 | 1 | 3 | 33.3% | 205 | 0.6s | 2.1s |
 | find_conversation (warm) | 100 | 1 | 0 | 0.0% | 205 | 0.0s | 1.5s |
-| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 100 | 6 | 100 | 0.0% | 14,736 | 20.02s | 29.02s |
-| list_recent_conversations (cold, Slack provides latest) | 100 | 5 | 3 | 33.3% | 17,804 | 0.61s | 8.11s |
+| list_recent_conversations (warm profiles, no latest -> info+history fallback) | 100 | 5 | 100 | 0.0% | 14,591 | 20.01s | 27.51s |
+| list_recent_conversations (cold, Slack provides latest) | 100 | 5 | 3 | 33.3% | 17,795 | 0.61s | 8.11s |
 
 ### 3b. Realistic End-to-End Agent Workflows
 
 | Workflow | Tool Calls | HTTP Reqs | `auth.test` % | Context Tokens | Proj. E2E (200ms RTT + 1.5s/turn) | Notes |
 |---|---:|---:|---:|---:|---:|---|
-| `WF1_dm_lookup_cold` | 1 | 5 | 20.0% | 1,248 | 2.51s | 1-shot slack_read('@Alex Chen', include_threads=True, format='compact') on cold 50-DM workspace |
-| `WF1_dm_lookup_warm` | 1 | 2 | 0.0% | 1,248 | 1.9s | 1-shot warm slack_read('@Alex Chen', include_threads=True, format='compact') |
+| `WF1_dm_lookup_cold` | 1 | 6 | 16.7% | 1,204 | 2.7s | 1-shot slack_read('@Alex Chen', include_threads=True, format='compact') on cold 50-DM workspace |
+| `WF1_dm_lookup_warm` | 1 | 3 | 0.0% | 1,204 | 2.1s | 1-shot warm slack_read('@Alex Chen', include_threads=True, format='compact') |
 | `WF2_channel_summary_with_authors` | 1 | 9 | 11.1% | 5,388 | 3.31s | 1-shot slack_read('#engineering', limit=50, include_threads=True, format='compact') |
-| `WF3_search_and_context` | 1 | 6 | 16.7% | 1,632 | 2.71s | 1-shot slack_search('deployment outage', include_threads=True, format='compact') |
+| `WF3_search_and_context` | 1 | 6 | 16.7% | 1,692 | 2.7s | 1-shot slack_search('deployment outage', include_threads=True, format='compact') |
 | `WF4_recent_dms_realistic` | 1 | 38 | 2.6% | 2,025 | 9.11s | 1-shot slack_channels(sort='recent', limit=50, format='compact') across 50 DMs |
-| `WF5_find_users_then_resolve_dm` | 1 | 3 | 33.3% | 224 | 2.11s | 1-shot slack_people('Alex', dm_only=True, format='compact') |
+| `WF5_find_users_then_resolve_dm` | 1 | 3 | 33.3% | 224 | 2.1s | 1-shot slack_people('Alex', dm_only=True, format='compact') |
 
 ---
 
@@ -110,21 +110,21 @@
 
 | Payload Type | Req Items | Returned | `wire_size()` Calls | p50 (ms) | Mean (ms) |
 |---|---:|---:|---:|---:|---:|
-| `plain_messages` | 10 | 10 | 2 | 0.086 | 0.091 |
-| `plain_messages` | 25 | 25 | 2 | 0.203 | 0.227 |
-| `plain_messages` | 50 | 50 | 2 | 0.388 | 0.39 |
-| `plain_messages` | 100 | 100 | 2 | 0.724 | 0.736 |
-| `rich_messages_with_blocks` | 10 | 10 | 2 | 0.082 | 0.083 |
-| `rich_messages_with_blocks` | 25 | 25 | 2 | 0.191 | 0.191 |
-| `rich_messages_with_blocks` | 50 | 50 | 2 | 0.369 | 0.369 |
-| `rich_messages_with_blocks` | 100 | 100 | 2 | 0.726 | 0.728 |
-| `oversized_500KiB_binary_search_excerpt` | 1 | 1 | -1 | 21.065 | 22.106 |
+| `plain_messages` | 10 | 10 | 2 | 0.071 | 0.071 |
+| `plain_messages` | 25 | 25 | 2 | 0.158 | 0.157 |
+| `plain_messages` | 50 | 50 | 2 | 0.307 | 0.308 |
+| `plain_messages` | 100 | 100 | 2 | 0.611 | 0.624 |
+| `rich_messages_with_blocks` | 10 | 10 | 2 | 0.079 | 0.076 |
+| `rich_messages_with_blocks` | 25 | 25 | 2 | 0.149 | 0.149 |
+| `rich_messages_with_blocks` | 50 | 50 | 2 | 0.298 | 0.299 |
+| `rich_messages_with_blocks` | 100 | 100 | 2 | 0.6 | 0.6 |
+| `oversized_500KiB_binary_search_excerpt` | 1 | 1 | -1 | 17.055 | 16.924 |
 
 ### 4b. SQLite MetadataCache, Redaction, Policy Validation & Lock Contention
-- **MetadataCache**: 100 sequential `get()` calls = **0.34 ms** (`0.003 ms/get`) vs single batched SQLite read = **0.036 ms** (**9.4x** faster).
-- **`_redact()` latency**: 50 KiB = `0.106 ms`, 200 KiB = `0.645 ms`, 1 MiB = `2.129 ms`.
-- **`policy.validate()`**: `1.42 µs/call` (`703,949 ops/sec`).
-- **Global `_READ_LOCK` contention (4 concurrent 50ms calls)**: Ideal parallel = `50.0 ms`, Actual = **51.34 ms** (**1.03x** serialized).
+- **MetadataCache**: 100 sequential `get()` calls = **0.21 ms** (`0.002 ms/get`) vs single batched SQLite read = **0.029 ms** (**7.1x** faster).
+- **`_redact()` latency**: 50 KiB = `0.082 ms`, 200 KiB = `0.399 ms`, 1 MiB = `1.715 ms`.
+- **`policy.validate()`**: `1.14 µs/call` (`876,687 ops/sec`).
+- **Global `_READ_LOCK` contention (4 concurrent 50ms calls)**: Ideal parallel = `50.0 ms`, Actual = **55.31 ms** (**1.11x** serialized).
 
 ---
 

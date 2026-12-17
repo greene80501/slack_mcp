@@ -234,6 +234,19 @@ class SyntheticWorkspace:
                 }
             )
         users_by_id = {u["id"]: u for u in users}
+        users_by_id[me_uid] = {
+            "id": me_uid,
+            "name": "wyatt.greene",
+            "real_name": "Wyatt Greene",
+            "tz": "America/Denver",
+            "is_bot": False,
+            "deleted": False,
+            "profile": {
+                "display_name": "Wyatt",
+                "email": "wyatt@acme.com",
+                "title": "Engineer",
+            },
+        }
 
         channel_names = [
             "engineering",

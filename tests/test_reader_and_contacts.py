@@ -586,3 +586,151 @@ class TestReaderOperations:
         with pytest.raises(ReaderError) as exc:
             isolated_env.reader.get_user_info("U001")
         assert exc.value.code == "PAUSED"
+
+    def test_live_audit_regressions(self, isolated_env: TestEnvironment) -> None:
+        """Covers all 8 bugs caught during live Enterprise Grid probing."""
+        from slack_mcp.formatting import (
+            format_channels_compact,
+            format_messages_compact,
+        )
+        from slack_mcp.mcp_stdio import StdioMCPServer
+
+        with MockSlackTransport() as mock:
+            mock.route("auth.test", json_body=auth_ok())
+            mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user("U001", "alice", "Alice Smith"),
+                },
+            )
+            # Multi-page conversations.list: target channel is on page 2!
+            mock.route(
+                "conversations.list",
+                side_effect=[
+                    {
+                        "ok": True,
+                        "channels": [
+                            {
+                                "id": "C001",
+                                "name": "mpdm-group-1",
+                                "is_private": True,
+                                "is_mpim": True,
+                                "num_members": 4,
+                            },
+                            {
+                                "id": "C002",
+                                "name": "random",
+                                "topic": {"value": "A &amp; B"},
+                            },
+                        ],
+                        "response_metadata": {"next_cursor": "page2"},
+                    },
+                    {
+                        "ok": True,
+                        "channels": [
+                            {
+                                "id": "C999",
+                                "name": "security-deep",
+                                "topic": {"value": "Security &amp; Ops"},
+                            },
+                        ],
+                        "response_metadata": {"next_cursor": ""},
+                    },
+                ],
+            )
+            # Search finds channel on page 2 even with limit=1
+            found_ch = isolated_env.reader.list_channels(query="security-deep", limit=1)
+            assert [c["id"] for c in found_ch["items"]] == ["C999"]
+            assert found_ch["items"][0]["topic"] == "Security & Ops"
+
+            # mpim renders as (mpim | 4 members), not (private | ...)
+            mpim_txt = format_channels_compact(
+                {
+                    "workspace_id": TEST_WORKSPACE_ID,
+                    "order": "backend_order",
+                    "complete": True,
+                    "items": [
+                        {
+                            "id": "C001",
+                            "name": "mpdm-group-1",
+                            "is_private": True,
+                            "is_mpim": True,
+                            "num_members": 4,
+                        }
+                    ],
+                }
+            )
+            assert "(mpim | 4 members)" in mpim_txt
+
+            # Search preserves inline channel.name (0 extra conversations.list calls!)
+            # and compact suffix includes channel_id/p... for valid base + suffix URLs
+            mock.route(
+                "search.messages",
+                json_body={
+                    "ok": True,
+                    "query": "audit",
+                    "messages": {
+                        "total": 1,
+                        "paging": {"pages": 1, "page": 1},
+                        "matches": [
+                            {
+                                "ts": "1765900100.000100",
+                                "user": "U001",
+                                "text": "R&amp;D audit &gt; ready",
+                                "channel": {"id": "C777BIG", "name": "advocacy-team"},
+                            }
+                        ],
+                    },
+                },
+            )
+            calls_before = mock.call_count("conversations.list")
+            search_txt = isolated_env.reader.search_messages(
+                "audit", limit=5, output_format="compact"
+            )
+            assert mock.call_count("conversations.list") == calls_before
+            assert "#advocacy-team" in search_txt
+            assert "C777BIG/p1765900100000100" in search_txt
+            assert "R&D audit > ready" in search_txt
+
+            # DM header has no double '# #DM:' and multiline replies indent every line
+            dm_txt = format_messages_compact(
+                {
+                    "workspace_id": TEST_WORKSPACE_ID,
+                    "channel_name": "DM:Alice Smith",
+                    "scope": {"method": "conversations.history", "channel": "D001"},
+                    "order": "newest_first",
+                    "complete": True,
+                    "items": [
+                        {
+                            "ts": "1765900100.000100",
+                            "iso": "2025-12-16T15:48:20Z",
+                            "author": "Alice Smith",
+                            "text": "parent",
+                            "permalink": "https://acme.slack.com/archives/D001/p1765900100000100",
+                            "replies": [
+                                {
+                                    "ts": "1765900105.000100",
+                                    "iso": "2025-12-16T15:48:25Z",
+                                    "author": "Bob",
+                                    "text": "line one\nline two",
+                                    "permalink": "https://acme.slack.com/archives/D001/p1765900105000100",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
+            assert dm_txt.startswith("# DM:Alice Smith (D001)")
+            assert "# #DM:" not in dm_txt
+            assert "  ↳ line one\n  ↳ line two" in dm_txt
+
+        # Oversized compact string trims cleanly within 200 KiB wire budget
+        srv = StdioMCPServer("wire-test")
+        srv.register_tool(
+            "huge", "huge", {"type": "object", "properties": {}}, lambda: "X\n" * 150000
+        )
+        res = srv.call_tool_sync("huge", {})
+        assert res["isError"] is False
+        assert res["content"][0]["text"].endswith("[truncated to 200 KiB wire budget]")
+        assert len(res["content"][0]["text"].encode("utf-8")) < 200 * 1024
