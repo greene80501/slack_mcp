@@ -734,3 +734,174 @@ class TestReaderOperations:
         assert res["isError"] is False
         assert res["content"][0]["text"].endswith("[truncated to 200 KiB wire budget]")
         assert len(res["content"][0]["text"].encode("utf-8")) < 200 * 1024
+
+    def test_verification_round2_fixes(self, isolated_env: TestEnvironment) -> None:
+        """Regression tests for verification round 2:
+        1) #nonexistent channel on huge workspace returns CONVERSATION_NOT_FOUND (not REQUEST_BUDGET_EXCEEDED)
+           and deep channel resolves via 1-call search.messages('in:<name>') fallback.
+        2) get_channel_info passes include_num_members=True and preserves boolean is_private.
+        3) people_lookup(dm_only=False) opportunistically attaches cached dm_id (0 extra HTTP calls).
+        4) Singular '1 member' and Slack special mentions (<!channel>, <!here>, <!everyone>, <!subteam>, <#C|name>).
+        """
+        from slack_mcp.formatting import format_channels_compact, resolve_mentions
+
+        # 4a) Special mentions & channel links work even with empty user_names
+        assert (
+            resolve_mentions(
+                "Hey <!channel>, <!here|here>, <!everyone>, <!subteam^S123|@sec-ops> check <#C001ENG|engineering>",
+                {},
+            )
+            == "Hey @channel, @here, @everyone, @sec-ops check #engineering"
+        )
+
+        # 4b) Singular '1 member' vs plural '2 members'
+        ch_txt = format_channels_compact(
+            {
+                "workspace_id": TEST_WORKSPACE_ID,
+                "order": "backend_order",
+                "complete": True,
+                "items": [
+                    {"id": "C001", "name": "solo", "num_members": 1},
+                    {"id": "C002", "name": "duo", "num_members": 2},
+                ],
+            }
+        )
+        assert "(public | 1 member)" in ch_txt
+        assert "(public | 2 members)" in ch_txt
+
+        with MockSlackTransport() as mock:
+            mock.route("auth.test", json_body=auth_ok())
+
+            # 2) get_channel_info passes include_num_members=True and returns is_private + num_members
+            def _conv_info(params, _):
+                assert params.get("include_num_members") is True
+                return {
+                    "ok": True,
+                    "channel": {
+                        "id": params["channel"],
+                        "name": "general",
+                        "is_private": False,
+                        "num_members": 15000,
+                        "topic": {"value": "Org &amp; News"},
+                    },
+                }
+
+            mock.route("conversations.info", side_effect=_conv_info)
+            info = isolated_env.reader.get_channel_info("C001GEN")
+            assert info["conversation"]["is_private"] is False
+            assert info["conversation"]["num_members"] == 15000
+            assert info["conversation"]["topic"] == "Org & News"
+
+            # 1a) Infinite conversations.list pages + empty search fallback -> CONVERSATION_NOT_FOUND
+            page_counter = {"n": 0}
+
+            def _infinite_channels(params, _):
+                page_counter["n"] += 1
+                return {
+                    "ok": True,
+                    "channels": [
+                        {
+                            "id": f"C{page_counter['n']:05d}",
+                            "name": f"other-{page_counter['n']}",
+                        }
+                    ],
+                    "response_metadata": {"next_cursor": f"c{page_counter['n']}"},
+                }
+
+            mock.route("conversations.list", side_effect=_infinite_channels)
+            mock.route(
+                "search.messages",
+                json_body={
+                    "ok": True,
+                    "query": "in:nonexistent-xyz-999",
+                    "messages": {
+                        "total": 0,
+                        "paging": {"pages": 0, "page": 1},
+                        "matches": [],
+                    },
+                },
+            )
+            with pytest.raises(ReaderError) as exc:
+                isolated_env.reader.get_channel_history("#nonexistent-xyz-999")
+            assert exc.value.code == "CONVERSATION_NOT_FOUND"
+            assert exc.value.field == "channel"
+            assert exc.value.hint
+
+            # 1b) Deep channel past page 10 resolves cleanly via 1-call search.messages fallback!
+            mock.route(
+                "search.messages",
+                json_body={
+                    "ok": True,
+                    "query": "in:deep-channel",
+                    "messages": {
+                        "total": 1,
+                        "paging": {"pages": 1, "page": 1},
+                        "matches": [
+                            {
+                                "ts": "1765900100.000100",
+                                "user": "U001",
+                                "text": "hello <!channel>",
+                                "channel": {"id": "CDEEP999", "name": "deep-channel"},
+                            }
+                        ],
+                    },
+                },
+            )
+            mock.route(
+                "conversations.history",
+                json_body={
+                    "ok": True,
+                    "messages": [
+                        make_message(
+                            "1765900100.000100", "hello <!channel>", user="U001"
+                        )
+                    ],
+                    "has_more": False,
+                },
+            )
+            mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user("U001", "alice", "Alice Smith"),
+                },
+            )
+            hist = isolated_env.reader.get_channel_history(
+                "#deep-channel", output_format="json"
+            )
+            assert hist["scope"]["channel"] == "CDEEP999"
+            assert hist["items"][0]["text"] == "hello @channel"
+
+            # 3) people_lookup(dm_only=False) attaches cached dm_id when DM catalog is warm
+            mock.route(
+                "conversations.list",
+                json_body={
+                    "ok": True,
+                    "channels": [
+                        {"id": "D001ALICE", "user": "U001", "is_im": True},
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U001", "alice", "Alice Smith", email="alice@acme.com"
+                        ),
+                        make_user("U002", "bob", "Bob Jones", email="bob@acme.com"),
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            # Warm DM catalog via dm_only=True
+            dm_txt = isolated_env.reader.people_lookup(query="Alice", dm_only=True)
+            assert "dm=D001ALICE" in dm_txt
+
+            # Now call dm_only=False -> Alice should still carry dm=D001ALICE with 0 extra DM calls
+            conv_calls_before = mock.call_count("conversations.list")
+            all_txt = isolated_env.reader.people_lookup(query="Alice", dm_only=False)
+            assert mock.call_count("conversations.list") == conv_calls_before
+            assert "dm=D001ALICE" in all_txt

@@ -136,7 +136,7 @@ _PARAMETERS = {
         "exclude_archived",
         "team_id",
     },
-    ReadMethod.CONVERSATION: {"channel"},
+    ReadMethod.CONVERSATION: {"channel", "include_num_members"},
     ReadMethod.HISTORY: {"channel", "limit", "cursor", "oldest", "latest", "inclusive"},
     ReadMethod.THREAD: {
         "channel",
@@ -200,7 +200,12 @@ def validate(method: str, params: dict) -> ReadMethod:
             valid = type(value) is int and 1 <= value <= max_limit
         elif key == "page":
             valid = type(value) is int and 1 <= value <= 10000
-        elif key in {"inclusive", "highlight", "exclude_archived"}:
+        elif key in {
+            "inclusive",
+            "highlight",
+            "exclude_archived",
+            "include_num_members",
+        }:
             valid = type(value) is bool
         elif key in {"channel", "user", "team_id"}:
             prefixes = {"channel": "CDG", "user": "UW", "team_id": "T"}[key]

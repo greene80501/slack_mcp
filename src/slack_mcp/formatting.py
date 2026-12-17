@@ -47,10 +47,13 @@ def extract_block_text(blocks: list[Any]) -> str:
 
 
 _MENTION_RE = re.compile(r"<@([UW][A-Z0-9]{1,32})(?:\|([^>]+))?>")
+_SPECIAL_MENTION_RE = re.compile(r"<!(channel|here|everyone)(?:\|[^>]+)?>")
+_SUBTEAM_RE = re.compile(r"<!subteam\^[A-Z0-9]+\|(@?[^>]+)>")
+_CHAN_LINK_RE = re.compile(r"<#([CDG][A-Z0-9]{1,32})\|([^>]+)>")
 
 
 def resolve_mentions(text: str, user_names: dict[str, str]) -> str:
-    if not text or "<@" not in text:
+    if not text or "<" not in text:
         return text
 
     def _sub(match: re.Match[str]) -> str:
@@ -59,7 +62,13 @@ def resolve_mentions(text: str, user_names: dict[str, str]) -> str:
         name = user_names.get(uid) or label
         return f"@{name}" if name else match.group(0)
 
-    return _MENTION_RE.sub(_sub, text)
+    out = _MENTION_RE.sub(_sub, text)
+    out = _SPECIAL_MENTION_RE.sub(lambda m: f"@{m.group(1)}", out)
+    out = _SUBTEAM_RE.sub(
+        lambda m: m.group(1) if m.group(1).startswith("@") else f"@{m.group(1)}", out
+    )
+    out = _CHAN_LINK_RE.sub(lambda m: f"#{m.group(2)}", out)
+    return out
 
 
 def _fmt_size(size: int | None) -> str:
@@ -218,8 +227,11 @@ def format_channels_compact(page: dict[str, Any]) -> str:
                     if c.get("is_mpim")
                     else ("private" if c.get("is_private") else "public")
                 )
+                n_mem = c.get("num_members")
                 members = (
-                    f" | {c['num_members']} members" if c.get("num_members") else ""
+                    f" | {n_mem} {'member' if n_mem == 1 else 'members'}"
+                    if n_mem
+                    else ""
                 )
                 topic = f" | {html.unescape(c['topic'])[:80]}" if c.get("topic") else ""
                 out.append(f"- {cid} | #{c.get('name', '')} ({kind}{members}){topic}")

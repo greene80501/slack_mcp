@@ -520,7 +520,7 @@ class ReaderService:
             uid = msg.get("user")
             if uid and uid in names:
                 msg["author"] = names[uid]
-            if msg.get("text") and names:
+            if msg.get("text"):
                 msg["text"] = resolve_mentions(msg["text"], names)
             if include_channel_names and not msg.get("channel_name"):
                 cid = msg.get("channel_id")
@@ -574,17 +574,23 @@ class ReaderService:
 
         # Channel name (with or without leading '#') — scans across pages via list_channels(query=...)
         cname = s[1:].strip().lower() if s.startswith("#") else s.lower()
-        ch_page = self.list_channels(
-            workspace=workspace,
-            types="public_channel,private_channel",
-            limit=50,
-            query=cname,
-        )
-        matches = [
-            c
-            for c in ch_page.get("items", [])
-            if str(c.get("name", "")).lower() == cname
-        ]
+        try:
+            ch_page = self.list_channels(
+                workspace=workspace,
+                types="public_channel,private_channel",
+                limit=50,
+                query=cname,
+            )
+            matches = [
+                c
+                for c in ch_page.get("items", [])
+                if str(c.get("name", "")).lower() == cname
+            ]
+        except ReaderError as err:
+            if err.code not in ("REQUEST_BUDGET_EXCEEDED", "DEADLINE_EXCEEDED"):
+                raise
+            matches = []
+
         if len(matches) == 1:
             return matches[0]["id"], matches[0]["name"]
         if len(matches) > 1:
@@ -594,11 +600,42 @@ class ReaderService:
                 detail=f"Multiple channels named '#{cname}'.",
                 hint="Pass the exact channel_id (C.../G...).",
             )
+
+        # Enterprise Grid fast fallback: 1-call search.messages("in:<cname>", count=1) resolves deep channels
+        try:
+            selected = self._selected(workspace)
+            cred = self._credential(selected)
+            budget = self._budget(selected, max_requests=3)
+            client = self._get_client(selected, cred)
+            self._verify_cached(client, selected, cred, budget)
+            sdata = client.request(
+                "search.messages",
+                {
+                    "query": f"in:{cname}",
+                    "count": 1,
+                    "sort": "timestamp",
+                    "sort_dir": "desc",
+                },
+                budget,
+            )
+            s_matches = (sdata.get("messages") or {}).get("matches") or []
+            for sm in s_matches:
+                ch_obj = sm.get("channel") if isinstance(sm, dict) else None
+                if (
+                    isinstance(ch_obj, dict)
+                    and isinstance(ch_obj.get("id"), str)
+                    and _CHANNEL_ID_RE.fullmatch(ch_obj["id"])
+                    and str(ch_obj.get("name", "")).lower() == cname
+                ):
+                    return ch_obj["id"], ch_obj["name"]
+        except ReaderError:
+            pass
+
         raise ReaderError(
             "CONVERSATION_NOT_FOUND",
             field="channel",
             detail=f"No accessible channel named '#{cname}'.",
-            hint="Use slack_channels to list accessible channels or pass an exact channel_id.",
+            hint="Use slack_channels(query=...) to find the channel or pass an exact channel ID (C.../G...).",
         )
 
     def _hydrate_inline_threads(
@@ -786,7 +823,9 @@ class ReaderService:
                 )
                 if projected["user"] in names:
                     projected["person_name"] = names[projected["user"]]
+            is_priv = bool(projected.get("is_private", False))
             projected = _compact_conversation(projected)
+            projected["is_private"] = is_priv
         return {
             "workspace_id": cred.workspace_id,
             ("conversation" if field == "channel" else "user"): projected,
@@ -799,7 +838,7 @@ class ReaderService:
         resolved_id, _ = self._resolve_target_channel(channel_id, workspace)
         return self._single(
             "conversations.info",
-            {"channel": resolved_id},
+            {"channel": resolved_id, "include_num_members": True},
             workspace,
             "channel",
             _conversation,
@@ -943,6 +982,9 @@ class ReaderService:
             try:
                 data = client.request(method, request_params, budget)
             except ReaderError as err:
+                if err.code in ("REQUEST_BUDGET_EXCEEDED", "DEADLINE_EXCEEDED"):
+                    warning = err.code
+                    break
                 self._maybe_invalidate_auth(selected, err)
                 raise
             first_page = not state.seen
@@ -1319,6 +1361,25 @@ class ReaderService:
             if query
             else self.list_users(workspace, limit, cursor)
         )
+        # Opportunistically attach cached dm_id (0 extra HTTP calls) when dm_only=False
+        try:
+            selected = self._selected(workspace)
+            ident = self._verified.get(selected.workspace_id)
+            if ident:
+                cscope = self._cache_scope(selected, ident)
+                dm_cat = self._cache().get(cscope, "catalog", "individual_dms")
+                if isinstance(dm_cat, list):
+                    dm_by_user = {
+                        c["user"]: c["id"]
+                        for c in dm_cat
+                        if c.get("user") and c.get("id")
+                    }
+                    for item in page.get("items", []):
+                        uid = item.get("id")
+                        if uid and uid in dm_by_user and "dm_id" not in item:
+                            item["dm_id"] = dm_by_user[uid]
+        except Exception:
+            pass
         return format_people_compact(page) if output_format == "compact" else page
 
     def channels_lookup(

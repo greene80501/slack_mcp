@@ -34,6 +34,7 @@ class TestPolicyValidation:
                 },
             ),
             ("conversations.info", {"channel": "C12345"}),
+            ("conversations.info", {"channel": "C12345", "include_num_members": True}),
             (
                 "conversations.history",
                 {
