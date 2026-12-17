@@ -52,7 +52,7 @@ def _render_markdown(data: dict[str, Any]) -> str:
         f"| Cold Python `import sys` | {st['cold_imports_ms']['python_noop']['p50']} | {st['cold_imports_ms']['python_noop']['mean']} | {st['cold_imports_ms']['python_noop']['p95']} |",
         f"| Cold `import slack_mcp.policy` | {st['cold_imports_ms']['slack_mcp.policy']['p50']} | {st['cold_imports_ms']['slack_mcp.policy']['mean']} | {st['cold_imports_ms']['slack_mcp.policy']['p95']} |",
         f"| Cold `import slack_mcp.reader` | {st['cold_imports_ms']['slack_mcp.reader']['p50']} | {st['cold_imports_ms']['slack_mcp.reader']['mean']} | {st['cold_imports_ms']['slack_mcp.reader']['p95']} |",
-        f"| Cold `import mcp.server.fastmcp` | {st['cold_imports_ms']['mcp.server.fastmcp']['p50']} | {st['cold_imports_ms']['mcp.server.fastmcp']['mean']} | {st['cold_imports_ms']['mcp.server.fastmcp']['p95']} |",
+        f"| Cold `import slack_mcp.mcp_stdio` | {st['cold_imports_ms'].get('slack_mcp.mcp_stdio', {'p50': 0, 'mean': 0, 'p95': 0})['p50']} | {st['cold_imports_ms'].get('slack_mcp.mcp_stdio', {'p50': 0, 'mean': 0, 'p95': 0})['mean']} | {st['cold_imports_ms'].get('slack_mcp.mcp_stdio', {'p50': 0, 'mean': 0, 'p95': 0})['p95']} |",
         f"| Cold `import slack_mcp.server` | {st['cold_imports_ms']['slack_mcp.server']['p50']} | {st['cold_imports_ms']['slack_mcp.server']['mean']} | {st['cold_imports_ms']['slack_mcp.server']['p95']} |",
         f"| In-process `create_server()` (13 tools + rebuild) | {st['create_server_in_process_ms']['p50']} | {st['create_server_in_process_ms']['mean']} | {st['create_server_in_process_ms']['p95']} |",
         f"| Dev stdio: spawn -> `initialize` | {dev_stdio['spawn_to_initialized_ms']['p50']} | {dev_stdio['spawn_to_initialized_ms']['mean']} | {dev_stdio['spawn_to_initialized_ms']['p95']} |",
@@ -69,6 +69,7 @@ def _render_markdown(data: dict[str, Any]) -> str:
         [
             "",
             f"- **Peak Server Memory (RSS)**: `{st['server_peak_rss_mb']} MB`",
+            f"- **Installed Runtime Disk Size**: `{st.get('installed_runtime_kb', 'N/A')} KB` (baseline was `45,056 KB` / `44 MB`)",
             "",
             "---",
             "",
@@ -225,6 +226,22 @@ def _print_comparison(current: dict[str, Any], baseline: dict[str, Any]) -> None
         baseline["startup"]["dev_venv_stdio"]["metrics_ms"][
             "time_to_first_tool_result_ms"
         ]["p50"],
+    )
+    _delta(
+        "Server Peak RSS (MB)",
+        current["startup"]["server_peak_rss_mb"],
+        baseline["startup"]["server_peak_rss_mb"],
+    )
+    if "installed_runtime_kb" in current["startup"]:
+        _delta(
+            "Installed Runtime Size (KB)",
+            current["startup"]["installed_runtime_kb"],
+            45056.0,
+        )
+    _delta(
+        "Concurrency 4x50ms wall (ms)",
+        current["internals"]["read_lock_contention"]["actual_wall_ms"],
+        baseline["internals"]["read_lock_contention"]["actual_wall_ms"],
     )
     _delta(
         "Upfront MCP context tokens",

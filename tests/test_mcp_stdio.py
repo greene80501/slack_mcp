@@ -25,11 +25,10 @@ EXPECTED_TOOLS = {
 }
 
 MOCK_SERVER_SCRIPT = """
-import sys
+import json, sys
 from pathlib import Path
-import httpx
-import respx
 from slack_mcp.auth import WorkspaceCredential
+from slack_mcp.client import set_transport_override
 from slack_mcp.config import Config, WorkspaceSelection, save_config
 from slack_mcp.credential_store import CredentialStore
 from slack_mcp.metadata import MetadataCache
@@ -60,65 +59,52 @@ save_config(cfg, cfg_dir / "config.json")
 reader = ReaderService(config=cfg, store=store)
 reader._metadata_cache = MetadataCache(cfg_dir / "metadata.sqlite3")
 
-with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
-    mock.post("https://slack.com/api/auth.test").mock(
-        return_value=httpx.Response(200, json={"ok": True, "team_id": WS_ID, "user_id": "U000ME"})
-    )
-    mock.post("https://slack.com/api/users.list").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "members": [{"id": "U001", "name": "alice", "real_name": "Alice Smith", "profile": {"display_name": "Alice", "email": "alice@acme.com"}}],
-            "response_metadata": {"next_cursor": ""},
-        })
-    )
-    mock.post("https://slack.com/api/users.info").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "user": {"id": "U001", "name": "alice", "real_name": f"Alice {TOKEN}", "profile": {"display_name": "Alice"}},
-        })
-    )
-    mock.post("https://slack.com/api/conversations.list").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "channels": [{"id": "D001", "user": "U001", "is_im": True, "latest": {"ts": "1700000100.000100"}, "unread_count": 1}],
-            "response_metadata": {"next_cursor": ""},
-        })
-    )
-    mock.post("https://slack.com/api/conversations.info").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "channel": {"id": "C001", "name": "general", "is_private": False, "num_members": 10},
-        })
-    )
-    mock.post("https://slack.com/api/conversations.history").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "messages": [{"ts": "1700000100.000100", "user": "U001", "text": f"hello {COOKIE}", "thread_ts": "1700000100.000100", "reply_count": 1}],
-            "has_more": False,
-        })
-    )
-    mock.post("https://slack.com/api/conversations.replies").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "messages": [
-                {"ts": "1700000100.000100", "user": "U001", "text": "parent", "thread_ts": "1700000100.000100"},
-                {"ts": "1700000105.000100", "user": "U000ME", "text": "reply", "thread_ts": "1700000100.000100"},
-            ],
-            "response_metadata": {"next_cursor": ""},
-        })
-    )
-    mock.post("https://slack.com/api/search.messages").mock(
-        return_value=httpx.Response(200, json={
-            "ok": True,
-            "query": "hello",
-            "messages": {
-                "total": 1,
-                "paging": {"pages": 1, "page": 1},
-                "matches": [{"ts": "1700000100.000100", "user": "U001", "text": "hello world", "channel": {"id": "C001"}}],
-            },
-        })
-    )
-    create_server(reader).run(transport="stdio")
+ROUTES = {
+    "auth.test": {"ok": True, "team_id": WS_ID, "user_id": "U000ME"},
+    "users.list": {
+        "ok": True,
+        "members": [{"id": "U001", "name": "alice", "real_name": "Alice Smith", "profile": {"display_name": "Alice", "email": "alice@acme.com"}}],
+        "response_metadata": {"next_cursor": ""},
+    },
+    "users.info": {
+        "ok": True,
+        "user": {"id": "U001", "name": "alice", "real_name": f"Alice {TOKEN}", "profile": {"display_name": "Alice"}},
+    },
+    "conversations.list": {
+        "ok": True,
+        "channels": [{"id": "D001", "user": "U001", "is_im": True, "latest": {"ts": "1700000100.000100"}, "unread_count": 1}],
+        "response_metadata": {"next_cursor": ""},
+    },
+    "conversations.info": {
+        "ok": True,
+        "channel": {"id": "C001", "name": "general", "is_private": False, "num_members": 10},
+    },
+    "conversations.history": {
+        "ok": True,
+        "messages": [{"ts": "1700000100.000100", "user": "U001", "text": f"hello {COOKIE}", "thread_ts": "1700000100.000100", "reply_count": 1}],
+        "has_more": False,
+    },
+    "conversations.replies": {
+        "ok": True,
+        "messages": [
+            {"ts": "1700000100.000100", "user": "U001", "text": "parent", "thread_ts": "1700000100.000100"},
+            {"ts": "1700000105.000100", "user": "U000ME", "text": "reply", "thread_ts": "1700000100.000100"},
+        ],
+        "response_metadata": {"next_cursor": ""},
+    },
+    "search.messages": {
+        "ok": True,
+        "query": "hello",
+        "messages": {
+            "total": 1,
+            "paging": {"pages": 1, "page": 1},
+            "matches": [{"ts": "1700000100.000100", "user": "U001", "text": "hello world", "channel": {"id": "C001"}}],
+        },
+    },
+}
+
+set_transport_override(lambda m, p, h, t: (200, {}, json.dumps(ROUTES[m]).encode("utf-8")))
+create_server(reader).run(transport="stdio")
 """
 
 
@@ -142,7 +128,6 @@ async def _run_stdio_suite(tmp_path: Path) -> None:
                 assert tool.annotations.destructiveHint is False
                 assert tool.inputSchema.get("additionalProperties") is False
 
-            # Exercise every one of the 13 tools
             calls = [
                 ("list_workspaces", {}),
                 ("reader_status", {}),

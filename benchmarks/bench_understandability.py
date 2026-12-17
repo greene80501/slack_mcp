@@ -15,7 +15,7 @@ from slack_mcp.server import create_server
 
 def _audit_tool_schemas() -> dict[str, Any]:
     mcp = create_server()
-    tools = mcp._tool_manager.list_tools()
+    tools = mcp.list_tools()
 
     total_params = 0
     params_with_desc = 0

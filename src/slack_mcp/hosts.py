@@ -1,18 +1,29 @@
-"""Track and edit only the reader's exact entry in local host configurations."""
+"""Track and edit only the reader's exact entry in local host configurations (stdlib-only)."""
 
 from __future__ import annotations
+
 import json
 import os
+import re
 import tempfile
+import tomllib
 from pathlib import Path
-import tomlkit
+
 from slack_mcp.config import private_directory
 from slack_mcp.policy import ReaderError, config_directory
 
 NAME = "local-slack-mcp"
+_TOML_SECTION_HEADER = f'[mcp_servers."{NAME}"]'
+_TOML_SECTION_RE = re.compile(
+    r"(?ms)^\[mcp_servers\.(?:\""
+    + re.escape(NAME)
+    + r"\"|"
+    + re.escape(NAME)
+    + r")\]\n.*?(?=^\[|\Z)"
+)
 
 
-def _atomic(path: Path, text: str):
+def _atomic(path: Path, text: str) -> None:
     if path.is_symlink():
         raise ReaderError("UNSAFE_CONFIG_PATH")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -35,19 +46,18 @@ def _read(path: Path, format: str):
     try:
         raw = path.read_text() if path.exists() else ""
         if format == "json":
-            return json.loads(raw) if raw else {}, "mcpServers"
+            return (json.loads(raw) if raw else {}), "mcpServers", raw
         if format == "toml":
-            return tomlkit.parse(raw), "mcp_servers"
+            return (tomllib.loads(raw) if raw else {}), "mcp_servers", raw
         raise ReaderError("INVALID_CONFIG_FORMAT")
     except (ValueError, OSError):
         raise ReaderError("HOST_CONFIG_INVALID") from None
 
 
-def _write(path, format, data):
-    _atomic(
-        path,
-        json.dumps(data, indent=2) + "\n" if format == "json" else tomlkit.dumps(data),
-    )
+def _render_toml_section(entry: dict) -> str:
+    cmd = json.dumps(entry["command"])
+    args = "[" + ", ".join(json.dumps(a) for a in entry["args"]) + "]"
+    return f"{_TOML_SECTION_HEADER}\ncommand = {cmd}\nargs = {args}\n"
 
 
 def _records(tracking: Path):
@@ -74,11 +84,11 @@ def register_host(
     tracking = tracking or config_directory()
     launcher = launcher or locations()[1]
     path = path.absolute()
-    data, key = _read(path, format)
-    if not isinstance(data, dict) and format == "json":
+    data, key, raw = _read(path, format)
+    if not isinstance(data, dict):
         raise ReaderError("HOST_CONFIG_INVALID")
     servers = data.get(key, {})
-    if not hasattr(servers, "get"):
+    if not isinstance(servers, dict):
         raise ReaderError("HOST_CONFIG_INVALID")
     entry = {"command": str(launcher), "args": ["--stdio"]}
     if format == "json":
@@ -91,10 +101,22 @@ def register_host(
     records.append({"path": str(path), "format": format, "entry": entry})
     private_directory(tracking)
     _atomic(tracking / "registrations.json", json.dumps(records, indent=2))
-    if key not in data:
-        data[key] = {}
-    data[key][NAME] = entry
-    _write(path, format, data)
+    if format == "json":
+        if key not in data:
+            data[key] = {}
+        data[key][NAME] = entry
+        _atomic(path, json.dumps(data, indent=2) + "\n")
+    else:
+        if existing is None:
+            sep = "\n" if raw and not raw.endswith("\n\n") else ""
+            if raw and not raw.endswith("\n"):
+                sep = "\n\n"
+            updated = raw + sep + _render_toml_section(entry)
+            # Validate resulting TOML parses identically
+            parsed = tomllib.loads(updated)
+            if parsed.get("mcp_servers", {}).get(NAME) != entry:
+                raise ReaderError("HOST_CONFIG_INVALID")
+            _atomic(path, updated)
     return {
         "registered": True,
         "server": NAME,
@@ -108,13 +130,21 @@ def unregister_tracked(tracking: Path | None = None) -> None:
     records = _records(tracking)
     for record in records:
         path = Path(record["path"])
-        data, key = _read(path, record["format"])
+        data, key, raw = _read(path, record["format"])
         servers = data.get(key, {})
-        existing = servers.get(NAME)
+        existing = servers.get(NAME) if isinstance(servers, dict) else None
         if existing is None:
             continue
         if dict(existing) != record["entry"]:
             raise ReaderError("REGISTRATION_CHANGED")
-        del servers[NAME]
-        _write(path, record["format"], data)
+        if record["format"] == "json":
+            del servers[NAME]
+            _atomic(path, json.dumps(data, indent=2) + "\n")
+        else:
+            updated = _TOML_SECTION_RE.sub("", raw).rstrip() + "\n"
+            if updated == "\n":
+                updated = ""
+            if updated:
+                tomllib.loads(updated)
+            _atomic(path, updated)
     (tracking / "registrations.json").unlink(missing_ok=True)

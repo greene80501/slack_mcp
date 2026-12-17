@@ -3,15 +3,89 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
 from slack_mcp.auth import WorkspaceCredential
+from slack_mcp.client import set_transport_override
 from slack_mcp.config import Config, WorkspaceSelection, save_config
 from slack_mcp.credential_store import CredentialStore
 from slack_mcp.metadata import MetadataCache
 from slack_mcp.reader import ReaderService
+
+
+class MockSlackTransport:
+    """Zero-dependency offline HTTP mock for SlackClient."""
+
+    def __init__(self) -> None:
+        self._routes: dict[str, Any] = {}
+        self.calls: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+
+    def route(
+        self,
+        method: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+        raw_body: bytes | None = None,
+        side_effect: Any = None,
+    ) -> None:
+        if side_effect is not None:
+            self._routes[method] = side_effect
+        else:
+            body = (
+                raw_body
+                if raw_body is not None
+                else json.dumps(json_body or {"ok": True}).encode("utf-8")
+            )
+            self._routes[method] = (
+                status,
+                {k.lower(): v for k, v in (headers or {}).items()},
+                body,
+            )
+
+    def call_count(self, method: str) -> int:
+        return sum(1 for m, _, _ in self.calls if m == method)
+
+    def _dispatch(
+        self,
+        method: str,
+        params: dict[str, Any],
+        headers: dict[str, str],
+        timeout: float,
+    ) -> tuple[int, dict[str, str], bytes]:
+        self.calls.append((method, dict(params), dict(headers)))
+        if method not in self._routes:
+            raise AssertionError(f"Unmocked Slack method: {method}")
+        handler = self._routes[method]
+        if isinstance(handler, list):
+            item = handler.pop(0)
+            return self._normalize(item, params, headers)
+        if callable(handler):
+            return self._normalize(handler(params, headers), params, headers)
+        return handler
+
+    @staticmethod
+    def _normalize(
+        item: Any, params: dict[str, Any], headers: dict[str, str]
+    ) -> tuple[int, dict[str, str], bytes]:
+        if isinstance(item, tuple) and len(item) == 3:
+            status, hdrs, body = item
+            if isinstance(body, dict):
+                body = json.dumps(body).encode("utf-8")
+            return status, {k.lower(): v for k, v in hdrs.items()}, body
+        if isinstance(item, dict):
+            return 200, {}, json.dumps(item).encode("utf-8")
+        raise TypeError(f"Unsupported mock return: {type(item)}")
+
+    def __enter__(self) -> MockSlackTransport:
+        set_transport_override(self._dispatch)
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        set_transport_override(None)
 
 
 class MemoryKeyring:
@@ -167,8 +241,3 @@ def make_message(
     if reactions is not None:
         msg["reactions"] = reactions
     return msg
-
-
-def parse_tool_result(result: Any) -> dict[str, Any]:
-    assert len(result.content) == 1
-    return json.loads(result.content[0].text)

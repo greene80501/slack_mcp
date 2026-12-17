@@ -1,0 +1,1534 @@
+{
+  "meta": {
+    "timestamp_utc": "2026-12-17T14:39:58.641838+00:00",
+    "python": "3.11.16",
+    "platform": "Darwin 27.0.0 (arm64)",
+    "git_sha": "40784b6"
+  },
+  "startup": {
+    "cold_imports_ms": {
+      "python_noop": {
+        "min": 16.135,
+        "p50": 21.154,
+        "mean": 20.108,
+        "p95": 25.149,
+        "max": 25.149,
+        "stdev": 3.774
+      },
+      "slack_mcp.policy": {
+        "min": 27.397,
+        "p50": 28.954,
+        "mean": 29.093,
+        "p95": 30.673,
+        "max": 30.673,
+        "stdev": 1.233
+      },
+      "slack_mcp.reader": {
+        "min": 42.417,
+        "p50": 45.565,
+        "mean": 45.99,
+        "p95": 49.746,
+        "max": 49.746,
+        "stdev": 2.67
+      },
+      "slack_mcp.mcp_stdio": {
+        "min": 36.156,
+        "p50": 39.367,
+        "mean": 38.686,
+        "p95": 39.53,
+        "max": 39.53,
+        "stdev": 1.43
+      },
+      "slack_mcp.server": {
+        "min": 40.3,
+        "p50": 49.028,
+        "mean": 46.543,
+        "p95": 50.091,
+        "max": 50.091,
+        "stdev": 4.174
+      },
+      "slack_mcp.cli": {
+        "min": 33.943,
+        "p50": 35.982,
+        "mean": 35.893,
+        "p95": 37.181,
+        "max": 37.181,
+        "stdev": 1.218
+      }
+    },
+    "create_server_in_process_ms": {
+      "min": 0.01,
+      "p50": 0.011,
+      "mean": 0.012,
+      "p95": 0.018,
+      "max": 0.02,
+      "stdev": 0.003
+    },
+    "cli_status_subprocess_ms": {
+      "min": 38.732,
+      "p50": 49.104,
+      "mean": 48.621,
+      "p95": 56.933,
+      "max": 56.933,
+      "stdev": 6.478
+    },
+    "dev_venv_stdio": {
+      "runs": 5,
+      "metrics_ms": {
+        "spawn_ms": {
+          "min": 2.115,
+          "p50": 2.144,
+          "mean": 2.245,
+          "p95": 2.574,
+          "max": 2.574,
+          "stdev": 0.194
+        },
+        "initialize_ms": {
+          "min": 36.422,
+          "p50": 41.711,
+          "mean": 41.106,
+          "p95": 43.255,
+          "max": 43.255,
+          "stdev": 2.709
+        },
+        "spawn_to_initialized_ms": {
+          "min": 38.537,
+          "p50": 43.834,
+          "mean": 43.351,
+          "p95": 45.399,
+          "max": 45.399,
+          "stdev": 2.791
+        },
+        "list_tools_ms": {
+          "min": 0.473,
+          "p50": 0.545,
+          "mean": 0.541,
+          "p95": 0.643,
+          "max": 0.643,
+          "stdev": 0.068
+        },
+        "first_call_reader_status_ms": {
+          "min": 0.607,
+          "p50": 0.634,
+          "mean": 0.754,
+          "p95": 1.23,
+          "max": 1.23,
+          "stdev": 0.268
+        },
+        "second_call_list_workspaces_ms": {
+          "min": 0.322,
+          "p50": 0.34,
+          "mean": 0.365,
+          "p95": 0.465,
+          "max": 0.465,
+          "stdev": 0.059
+        },
+        "time_to_first_tool_result_ms": {
+          "min": 39.617,
+          "p50": 45.087,
+          "mean": 44.646,
+          "p95": 46.966,
+          "max": 46.966,
+          "stdev": 2.935
+        },
+        "teardown_ms": {
+          "min": 4.968,
+          "p50": 5.065,
+          "mean": 5.201,
+          "p95": 5.792,
+          "max": 5.792,
+          "stdev": 0.343
+        }
+      }
+    },
+    "server_peak_rss_mb": 25.75,
+    "installed_runtime_kb": 144.0,
+    "installed_runtime_stdio": {
+      "runs": 5,
+      "metrics_ms": {
+        "spawn_ms": {
+          "min": 2.161,
+          "p50": 2.318,
+          "mean": 2.496,
+          "p95": 3.147,
+          "max": 3.147,
+          "stdev": 0.394
+        },
+        "initialize_ms": {
+          "min": 180.288,
+          "p50": 184.08,
+          "mean": 191.513,
+          "p95": 220.424,
+          "max": 220.424,
+          "stdev": 16.493
+        },
+        "spawn_to_initialized_ms": {
+          "min": 183.435,
+          "p50": 186.24,
+          "mean": 194.009,
+          "p95": 222.996,
+          "max": 222.996,
+          "stdev": 16.486
+        },
+        "list_tools_ms": {
+          "min": 1.115,
+          "p50": 1.211,
+          "mean": 1.234,
+          "p95": 1.372,
+          "max": 1.372,
+          "stdev": 0.098
+        },
+        "first_call_reader_status_ms": {
+          "min": 0.942,
+          "p50": 1.012,
+          "mean": 1.026,
+          "p95": 1.192,
+          "max": 1.192,
+          "stdev": 0.099
+        },
+        "second_call_list_workspaces_ms": {
+          "min": 0.69,
+          "p50": 0.732,
+          "mean": 0.75,
+          "p95": 0.864,
+          "max": 0.864,
+          "stdev": 0.066
+        },
+        "time_to_first_tool_result_ms": {
+          "min": 185.998,
+          "p50": 188.37,
+          "mean": 196.269,
+          "p95": 225.219,
+          "max": 225.219,
+          "stdev": 16.438
+        },
+        "teardown_ms": {
+          "min": 23.879,
+          "p50": 24.938,
+          "mean": 24.697,
+          "p95": 25.502,
+          "max": 25.502,
+          "stdev": 0.682
+        }
+      }
+    }
+  },
+  "tokens_and_messages": {
+    "upfront_mcp_overhead": {
+      "server_instructions": {
+        "bytes": 826,
+        "chars": 826,
+        "est_tokens": 150,
+        "naive_tokens_div4": 207
+      },
+      "tools_list_wire": {
+        "bytes": 7956,
+        "chars": 7952,
+        "est_tokens": 2886,
+        "naive_tokens_div4": 1988
+      },
+      "total_upfront_context_est_tokens": 3036,
+      "total_upfront_context_bytes": 8782,
+      "per_tool_schema": [
+        {
+          "name": "search_messages",
+          "total_bytes": 788,
+          "total_est_tokens": 316,
+          "description_chars": 167,
+          "description_est_tokens": 41,
+          "schema_est_tokens": 219,
+          "annotations_est_tokens": 28,
+          "param_count": 6
+        },
+        {
+          "name": "get_thread",
+          "total_bytes": 721,
+          "total_est_tokens": 302,
+          "description_chars": 146,
+          "description_est_tokens": 26,
+          "schema_est_tokens": 220,
+          "annotations_est_tokens": 28,
+          "param_count": 5
+        },
+        {
+          "name": "get_channel_history",
+          "total_bytes": 753,
+          "total_est_tokens": 299,
+          "description_chars": 145,
+          "description_est_tokens": 26,
+          "schema_est_tokens": 215,
+          "annotations_est_tokens": 28,
+          "param_count": 6
+        },
+        {
+          "name": "find_conversation",
+          "total_bytes": 779,
+          "total_est_tokens": 260,
+          "description_chars": 280,
+          "description_est_tokens": 55,
+          "schema_est_tokens": 149,
+          "annotations_est_tokens": 28,
+          "param_count": 4
+        },
+        {
+          "name": "resolve_existing_conversations",
+          "total_bytes": 663,
+          "total_est_tokens": 250,
+          "description_chars": 161,
+          "description_est_tokens": 30,
+          "schema_est_tokens": 161,
+          "annotations_est_tokens": 28,
+          "param_count": 4
+        },
+        {
+          "name": "list_recent_conversations",
+          "total_bytes": 817,
+          "total_est_tokens": 245,
+          "description_chars": 402,
+          "description_est_tokens": 78,
+          "schema_est_tokens": 108,
+          "annotations_est_tokens": 28,
+          "param_count": 3
+        },
+        {
+          "name": "find_users",
+          "total_bytes": 648,
+          "total_est_tokens": 230,
+          "description_chars": 172,
+          "description_est_tokens": 29,
+          "schema_est_tokens": 145,
+          "annotations_est_tokens": 28,
+          "param_count": 4
+        },
+        {
+          "name": "list_channels",
+          "total_bytes": 633,
+          "total_est_tokens": 226,
+          "description_chars": 147,
+          "description_est_tokens": 28,
+          "schema_est_tokens": 142,
+          "annotations_est_tokens": 28,
+          "param_count": 4
+        },
+        {
+          "name": "list_users",
+          "total_bytes": 507,
+          "total_est_tokens": 184,
+          "description_chars": 109,
+          "description_est_tokens": 20,
+          "schema_est_tokens": 108,
+          "annotations_est_tokens": 28,
+          "param_count": 3
+        },
+        {
+          "name": "get_user_info",
+          "total_bytes": 451,
+          "total_est_tokens": 176,
+          "description_chars": 88,
+          "description_est_tokens": 16,
+          "schema_est_tokens": 102,
+          "annotations_est_tokens": 28,
+          "param_count": 2
+        },
+        {
+          "name": "get_channel_info",
+          "total_bytes": 442,
+          "total_est_tokens": 173,
+          "description_chars": 69,
+          "description_est_tokens": 13,
+          "schema_est_tokens": 102,
+          "annotations_est_tokens": 28,
+          "param_count": 2
+        },
+        {
+          "name": "list_workspaces",
+          "total_bytes": 366,
+          "total_est_tokens": 103,
+          "description_chars": 143,
+          "description_est_tokens": 24,
+          "schema_est_tokens": 23,
+          "annotations_est_tokens": 28,
+          "param_count": 0
+        },
+        {
+          "name": "reader_status",
+          "total_bytes": 364,
+          "total_est_tokens": 102,
+          "description_chars": 143,
+          "description_est_tokens": 23,
+          "schema_est_tokens": 23,
+          "annotations_est_tokens": 28,
+          "param_count": 0
+        }
+      ]
+    },
+    "per_tool_payloads": {
+      "list_workspaces": {
+        "bytes": 150,
+        "chars": 150,
+        "est_tokens": 65,
+        "naive_tokens_div4": 38,
+        "wire_size_bytes": 351,
+        "item_count": 1,
+        "tokens_per_item": 65.0,
+        "complete": true,
+        "truncated": false
+      },
+      "reader_status": {
+        "bytes": 279,
+        "chars": 279,
+        "est_tokens": 115,
+        "naive_tokens_div4": 70,
+        "wire_size_bytes": 496,
+        "item_count": 1,
+        "tokens_per_item": 115.0,
+        "complete": true,
+        "truncated": false
+      },
+      "get_user_info": {
+        "bytes": 238,
+        "chars": 238,
+        "est_tokens": 111,
+        "naive_tokens_div4": 60,
+        "wire_size_bytes": 459,
+        "item_count": 1,
+        "tokens_per_item": 111.0,
+        "complete": true,
+        "truncated": false
+      },
+      "list_users(50)": {
+        "bytes": 10859,
+        "chars": 10859,
+        "est_tokens": 4906,
+        "naive_tokens_div4": 2715,
+        "wire_size_bytes": 12670,
+        "item_count": 50,
+        "tokens_per_item": 98.1,
+        "complete": false,
+        "truncated": true
+      },
+      "find_users('Alex')": {
+        "bytes": 1678,
+        "chars": 1678,
+        "est_tokens": 756,
+        "naive_tokens_div4": 420,
+        "wire_size_bytes": 2115,
+        "item_count": 7,
+        "tokens_per_item": 108.0,
+        "complete": true,
+        "truncated": false
+      },
+      "list_channels(40)": {
+        "bytes": 11353,
+        "chars": 11353,
+        "est_tokens": 4614,
+        "naive_tokens_div4": 2839,
+        "wire_size_bytes": 12766,
+        "item_count": 40,
+        "tokens_per_item": 115.3,
+        "complete": true,
+        "truncated": false
+      },
+      "get_channel_info": {
+        "bytes": 314,
+        "chars": 314,
+        "est_tokens": 122,
+        "naive_tokens_div4": 79,
+        "wire_size_bytes": 533,
+        "item_count": 1,
+        "tokens_per_item": 122.0,
+        "complete": true,
+        "truncated": false
+      },
+      "resolve_existing_conversations": {
+        "bytes": 426,
+        "chars": 426,
+        "est_tokens": 204,
+        "naive_tokens_div4": 107,
+        "wire_size_bytes": 679,
+        "item_count": 1,
+        "tokens_per_item": 204.0,
+        "complete": true,
+        "truncated": false
+      },
+      "get_channel_history(10, rich)": {
+        "bytes": 8523,
+        "chars": 8519,
+        "est_tokens": 3365,
+        "naive_tokens_div4": 2130,
+        "wire_size_bytes": 9488,
+        "item_count": 10,
+        "tokens_per_item": 336.5,
+        "complete": true,
+        "truncated": false
+      },
+      "get_channel_history(50, rich)": {
+        "bytes": 40821,
+        "chars": 40797,
+        "est_tokens": 15976,
+        "naive_tokens_div4": 10200,
+        "wire_size_bytes": 44704,
+        "item_count": 50,
+        "tokens_per_item": 319.5,
+        "complete": true,
+        "truncated": false
+      },
+      "get_channel_history(100, rich)": {
+        "bytes": 81177,
+        "chars": 81125,
+        "est_tokens": 31729,
+        "naive_tokens_div4": 20282,
+        "wire_size_bytes": 88708,
+        "item_count": 100,
+        "tokens_per_item": 317.3,
+        "complete": true,
+        "truncated": false
+      },
+      "get_thread(7 msgs, rich)": {
+        "bytes": 4847,
+        "chars": 4847,
+        "est_tokens": 2180,
+        "naive_tokens_div4": 1212,
+        "wire_size_bytes": 5580,
+        "item_count": 7,
+        "tokens_per_item": 311.4,
+        "complete": true,
+        "truncated": false
+      },
+      "search_messages(25, rich)": {
+        "bytes": 20626,
+        "chars": 20614,
+        "est_tokens": 8088,
+        "naive_tokens_div4": 5154,
+        "wire_size_bytes": 22693,
+        "item_count": 25,
+        "tokens_per_item": 323.5,
+        "complete": true,
+        "truncated": false
+      },
+      "find_conversation('Alex', 3 matches)": {
+        "bytes": 1196,
+        "chars": 1196,
+        "est_tokens": 512,
+        "naive_tokens_div4": 299,
+        "wire_size_bytes": 1541,
+        "item_count": 3,
+        "tokens_per_item": 170.7,
+        "complete": true,
+        "truncated": false
+      },
+      "list_recent_conversations(20)": {
+        "bytes": 7433,
+        "chars": 7433,
+        "est_tokens": 3441,
+        "naive_tokens_div4": 1859,
+        "wire_size_bytes": 8664,
+        "item_count": 20,
+        "tokens_per_item": 172.1,
+        "complete": true,
+        "truncated": false
+      }
+    },
+    "message_anatomy_50_rich_with_blocks": {
+      "item_count": 50,
+      "complete": true,
+      "truncated": false,
+      "wire_size_bytes": 44704,
+      "raw_json_bytes": 40821,
+      "wire_overhead_pct": 9.51,
+      "total_est_tokens": 15976,
+      "tokens_per_item": 319.5,
+      "envelope_est_tokens": 91,
+      "envelope_pct": 0.57,
+      "signal_text_pct": 12.69,
+      "blocks_pct": 47.73,
+      "permalink_pct": 9.08,
+      "field_tokens": {
+        "text": 2027,
+        "blocks": 7626,
+        "permalink": 1451,
+        "attachments": 601,
+        "files": 673,
+        "reactions": 647,
+        "ids_and_timestamps": 2121
+      },
+      "field_bytes": {
+        "text": 8249,
+        "blocks": 18994,
+        "permalink": 3651,
+        "attachments": 1501,
+        "files": 1485,
+        "reactions": 1123,
+        "ids_and_timestamps": 3791
+      }
+    },
+    "message_anatomy_50_plain_without_blocks": {
+      "item_count": 50,
+      "complete": true,
+      "truncated": false,
+      "wire_size_bytes": 23161,
+      "raw_json_bytes": 21378,
+      "wire_overhead_pct": 8.34,
+      "total_est_tokens": 8151,
+      "tokens_per_item": 163.0,
+      "envelope_est_tokens": 91,
+      "envelope_pct": 1.12,
+      "signal_text_pct": 24.87,
+      "blocks_pct": 0.02,
+      "permalink_pct": 17.8,
+      "field_tokens": {
+        "text": 2027,
+        "blocks": 2,
+        "permalink": 1451,
+        "attachments": 601,
+        "files": 673,
+        "reactions": 647,
+        "ids_and_timestamps": 2121
+      },
+      "field_bytes": {
+        "text": 8249,
+        "blocks": 2,
+        "permalink": 3651,
+        "attachments": 1501,
+        "files": 1485,
+        "reactions": 1123,
+        "ids_and_timestamps": 3791
+      }
+    },
+    "message_anatomy_100_rich_budget_test": {
+      "item_count": 100,
+      "complete": true,
+      "truncated": false,
+      "wire_size_bytes": 88708,
+      "raw_json_bytes": 81177,
+      "wire_overhead_pct": 9.28,
+      "total_est_tokens": 31729,
+      "tokens_per_item": 317.3,
+      "envelope_est_tokens": 91,
+      "envelope_pct": 0.29,
+      "signal_text_pct": 12.71,
+      "blocks_pct": 48.01,
+      "permalink_pct": 9.14,
+      "field_tokens": {
+        "text": 4034,
+        "blocks": 15232,
+        "permalink": 2901,
+        "attachments": 1201,
+        "files": 1261,
+        "reactions": 1293,
+        "ids_and_timestamps": 4241
+      },
+      "field_bytes": {
+        "text": 16473,
+        "blocks": 37962,
+        "permalink": 7301,
+        "attachments": 3001,
+        "files": 2787,
+        "reactions": 2245,
+        "ids_and_timestamps": 7581
+      },
+      "max_response_budget_bytes": 204800
+    },
+    "blocks_token_multiplier": 1.96
+  },
+  "requests_and_workflows": {
+    "assumptions": {
+      "slack_rtt_fast_ms": 100.0,
+      "slack_rtt_realistic_ms": 200.0,
+      "llm_turn_overhead_ms": 1500.0,
+      "request_budget_per_call": 10,
+      "auth_test_per_call": 1,
+      "effective_useful_requests_per_call": 9
+    },
+    "contact_scan_scaling": [
+      {
+        "scenario": "find_conversation (cold)",
+        "n_dms": 10,
+        "mcp_turns": 2,
+        "http_total": 13,
+        "auth_test_pct": 15.4,
+        "http_by_method": {
+          "auth.test": 2,
+          "conversations.list": 1,
+          "users.info": 10
+        },
+        "total_response_est_tokens": 495,
+        "local_cpu_ms": 15.69,
+        "projected_network_only_100ms_rtt_s": 1.32,
+        "projected_network_only_200ms_rtt_s": 2.62,
+        "projected_e2e_with_agent_turns_s": 5.62
+      },
+      {
+        "scenario": "find_conversation (warm)",
+        "n_dms": 10,
+        "mcp_turns": 1,
+        "http_total": 1,
+        "auth_test_pct": 100.0,
+        "http_by_method": {
+          "auth.test": 1
+        },
+        "total_response_est_tokens": 288,
+        "local_cpu_ms": 4.93,
+        "projected_network_only_100ms_rtt_s": 0.1,
+        "projected_network_only_200ms_rtt_s": 0.2,
+        "projected_e2e_with_agent_turns_s": 1.7
+      },
+      {
+        "scenario": "list_recent_conversations (warm profiles, no latest -> info+history fallback)",
+        "n_dms": 10,
+        "mcp_turns": 3,
+        "http_total": 23,
+        "auth_test_pct": 13.0,
+        "http_by_method": {
+          "auth.test": 3,
+          "conversations.info": 10,
+          "conversations.history": 10
+        },
+        "total_response_est_tokens": 1981,
+        "local_cpu_ms": 20.36,
+        "projected_network_only_100ms_rtt_s": 2.32,
+        "projected_network_only_200ms_rtt_s": 4.62,
+        "projected_e2e_with_agent_turns_s": 9.12
+      },
+      {
+        "scenario": "list_recent_conversations (cold, Slack provides latest)",
+        "n_dms": 10,
+        "mcp_turns": 2,
+        "http_total": 13,
+        "auth_test_pct": 15.4,
+        "http_by_method": {
+          "auth.test": 2,
+          "conversations.list": 1,
+          "users.info": 10
+        },
+        "total_response_est_tokens": 2012,
+        "local_cpu_ms": 27.56,
+        "projected_network_only_100ms_rtt_s": 1.33,
+        "projected_network_only_200ms_rtt_s": 2.63,
+        "projected_e2e_with_agent_turns_s": 5.63
+      },
+      {
+        "scenario": "find_conversation (cold)",
+        "n_dms": 25,
+        "mcp_turns": 3,
+        "http_total": 29,
+        "auth_test_pct": 10.3,
+        "http_by_method": {
+          "auth.test": 3,
+          "conversations.list": 1,
+          "users.info": 25
+        },
+        "total_response_est_tokens": 693,
+        "local_cpu_ms": 32.89,
+        "projected_network_only_100ms_rtt_s": 2.93,
+        "projected_network_only_200ms_rtt_s": 5.83,
+        "projected_e2e_with_agent_turns_s": 10.33
+      },
+      {
+        "scenario": "find_conversation (warm)",
+        "n_dms": 25,
+        "mcp_turns": 1,
+        "http_total": 1,
+        "auth_test_pct": 100.0,
+        "http_by_method": {
+          "auth.test": 1
+        },
+        "total_response_est_tokens": 288,
+        "local_cpu_ms": 12.51,
+        "projected_network_only_100ms_rtt_s": 0.11,
+        "projected_network_only_200ms_rtt_s": 0.21,
+        "projected_e2e_with_agent_turns_s": 1.71
+      },
+      {
+        "scenario": "list_recent_conversations (warm profiles, no latest -> info+history fallback)",
+        "n_dms": 25,
+        "mcp_turns": 7,
+        "http_total": 57,
+        "auth_test_pct": 12.3,
+        "http_by_method": {
+          "auth.test": 7,
+          "conversations.info": 25,
+          "conversations.history": 25
+        },
+        "total_response_est_tokens": 4873,
+        "local_cpu_ms": 51.07,
+        "projected_network_only_100ms_rtt_s": 5.75,
+        "projected_network_only_200ms_rtt_s": 11.45,
+        "projected_e2e_with_agent_turns_s": 21.95
+      },
+      {
+        "scenario": "list_recent_conversations (cold, Slack provides latest)",
+        "n_dms": 25,
+        "mcp_turns": 4,
+        "http_total": 30,
+        "auth_test_pct": 13.3,
+        "http_by_method": {
+          "auth.test": 4,
+          "conversations.list": 1,
+          "users.info": 25
+        },
+        "total_response_est_tokens": 4859,
+        "local_cpu_ms": 84.65,
+        "projected_network_only_100ms_rtt_s": 3.08,
+        "projected_network_only_200ms_rtt_s": 6.08,
+        "projected_e2e_with_agent_turns_s": 12.08
+      },
+      {
+        "scenario": "find_conversation (cold)",
+        "n_dms": 50,
+        "mcp_turns": 6,
+        "http_total": 57,
+        "auth_test_pct": 10.5,
+        "http_by_method": {
+          "auth.test": 6,
+          "conversations.list": 1,
+          "users.info": 50
+        },
+        "total_response_est_tokens": 1289,
+        "local_cpu_ms": 72.14,
+        "projected_network_only_100ms_rtt_s": 5.77,
+        "projected_network_only_200ms_rtt_s": 11.47,
+        "projected_e2e_with_agent_turns_s": 20.47
+      },
+      {
+        "scenario": "find_conversation (warm)",
+        "n_dms": 50,
+        "mcp_turns": 1,
+        "http_total": 1,
+        "auth_test_pct": 100.0,
+        "http_by_method": {
+          "auth.test": 1
+        },
+        "total_response_est_tokens": 288,
+        "local_cpu_ms": 24.57,
+        "projected_network_only_100ms_rtt_s": 0.12,
+        "projected_network_only_200ms_rtt_s": 0.22,
+        "projected_e2e_with_agent_turns_s": 1.72
+      },
+      {
+        "scenario": "list_recent_conversations (warm profiles, no latest -> info+history fallback)",
+        "n_dms": 50,
+        "mcp_turns": 14,
+        "http_total": 114,
+        "auth_test_pct": 12.3,
+        "http_by_method": {
+          "auth.test": 14,
+          "conversations.info": 50,
+          "conversations.history": 50
+        },
+        "total_response_est_tokens": 9776,
+        "local_cpu_ms": 103.9,
+        "projected_network_only_100ms_rtt_s": 11.5,
+        "projected_network_only_200ms_rtt_s": 22.9,
+        "projected_e2e_with_agent_turns_s": 43.9
+      },
+      {
+        "scenario": "list_recent_conversations (cold, Slack provides latest)",
+        "n_dms": 50,
+        "mcp_turns": 8,
+        "http_total": 59,
+        "auth_test_pct": 13.6,
+        "http_by_method": {
+          "auth.test": 8,
+          "conversations.list": 1,
+          "users.info": 50
+        },
+        "total_response_est_tokens": 9752,
+        "local_cpu_ms": 140.52,
+        "projected_network_only_100ms_rtt_s": 6.04,
+        "projected_network_only_200ms_rtt_s": 11.94,
+        "projected_e2e_with_agent_turns_s": 23.94
+      },
+      {
+        "scenario": "find_conversation (cold)",
+        "n_dms": 100,
+        "mcp_turns": 12,
+        "http_total": 113,
+        "auth_test_pct": 10.6,
+        "http_by_method": {
+          "auth.test": 12,
+          "conversations.list": 1,
+          "users.info": 100
+        },
+        "total_response_est_tokens": 2501,
+        "local_cpu_ms": 145.45,
+        "projected_network_only_100ms_rtt_s": 11.45,
+        "projected_network_only_200ms_rtt_s": 22.75,
+        "projected_e2e_with_agent_turns_s": 40.75
+      },
+      {
+        "scenario": "find_conversation (warm)",
+        "n_dms": 100,
+        "mcp_turns": 1,
+        "http_total": 1,
+        "auth_test_pct": 100.0,
+        "http_by_method": {
+          "auth.test": 1
+        },
+        "total_response_est_tokens": 288,
+        "local_cpu_ms": 49.7,
+        "projected_network_only_100ms_rtt_s": 0.15,
+        "projected_network_only_200ms_rtt_s": 0.25,
+        "projected_e2e_with_agent_turns_s": 1.75
+      },
+      {
+        "scenario": "list_recent_conversations (warm profiles, no latest -> info+history fallback)",
+        "n_dms": 100,
+        "mcp_turns": 27,
+        "http_total": 227,
+        "auth_test_pct": 11.9,
+        "http_by_method": {
+          "auth.test": 27,
+          "conversations.info": 100,
+          "conversations.history": 100
+        },
+        "total_response_est_tokens": 19413,
+        "local_cpu_ms": 228.46,
+        "projected_network_only_100ms_rtt_s": 22.93,
+        "projected_network_only_200ms_rtt_s": 45.63,
+        "projected_e2e_with_agent_turns_s": 86.13
+      },
+      {
+        "scenario": "list_recent_conversations (cold, Slack provides latest)",
+        "n_dms": 100,
+        "mcp_turns": 16,
+        "http_total": 117,
+        "auth_test_pct": 13.7,
+        "http_by_method": {
+          "auth.test": 16,
+          "conversations.list": 1,
+          "users.info": 100
+        },
+        "total_response_est_tokens": 19559,
+        "local_cpu_ms": 282.75,
+        "projected_network_only_100ms_rtt_s": 11.98,
+        "projected_network_only_200ms_rtt_s": 23.68,
+        "projected_e2e_with_agent_turns_s": 47.68
+      }
+    ],
+    "end_to_end_workflows": [
+      {
+        "workflow": "WF1_dm_lookup_cold",
+        "description": "Read recent DM with Alex Chen + thread (cold cache, 50 DMs)",
+        "mcp_tool_calls": 8,
+        "http_total": 61,
+        "auth_test_calls": 8,
+        "auth_test_pct": 13.1,
+        "http_by_method": {
+          "auth.test": 8,
+          "conversations.list": 1,
+          "users.info": 50,
+          "conversations.history": 1,
+          "conversations.replies": 1
+        },
+        "total_response_est_tokens": 6956,
+        "notes": "50 DMs cold cache -> find_conversation + history + 1 thread",
+        "local_cpu_ms": 82.91,
+        "projected_network_only_100ms_rtt_s": 6.18,
+        "projected_network_only_200ms_rtt_s": 12.28,
+        "projected_e2e_with_agent_turns_s": 24.28
+      },
+      {
+        "workflow": "WF1_dm_lookup_warm",
+        "description": "Read recent DM with Alex Chen + thread (warm cache, 50 DMs)",
+        "mcp_tool_calls": 3,
+        "http_total": 5,
+        "auth_test_calls": 3,
+        "auth_test_pct": 60.0,
+        "http_by_method": {
+          "auth.test": 3,
+          "conversations.history": 1,
+          "conversations.replies": 1
+        },
+        "total_response_est_tokens": 5960,
+        "notes": "Warm SQLite contact cache -> find_conversation + history + 1 thread",
+        "local_cpu_ms": 27.96,
+        "projected_network_only_100ms_rtt_s": 0.53,
+        "projected_network_only_200ms_rtt_s": 1.03,
+        "projected_e2e_with_agent_turns_s": 5.53
+      },
+      {
+        "workflow": "WF2_channel_summary_with_authors",
+        "description": "Summarize #engineering (50 msgs + threads + author resolution)",
+        "mcp_tool_calls": 25,
+        "http_total": 50,
+        "auth_test_calls": 25,
+        "auth_test_pct": 50.0,
+        "http_by_method": {
+          "auth.test": 25,
+          "conversations.list": 1,
+          "conversations.history": 1,
+          "conversations.replies": 5,
+          "users.info": 18
+        },
+        "total_response_est_tokens": 32947,
+        "notes": "1 list_channels + 1 history(50) + 5 threads + 18 get_user_info lookups",
+        "local_cpu_ms": 13.88,
+        "projected_network_only_100ms_rtt_s": 5.01,
+        "projected_network_only_200ms_rtt_s": 10.01,
+        "projected_e2e_with_agent_turns_s": 47.51
+      },
+      {
+        "workflow": "WF3_search_and_context",
+        "description": "Search 'deployment outage' + expand threads + resolve channel & authors",
+        "mcp_tool_calls": 9,
+        "http_total": 18,
+        "auth_test_calls": 9,
+        "auth_test_pct": 50.0,
+        "http_by_method": {
+          "auth.test": 9,
+          "search.messages": 1,
+          "conversations.replies": 2,
+          "conversations.info": 1,
+          "users.info": 5
+        },
+        "total_response_est_tokens": 8900,
+        "notes": "search(12) + 2 threads + 1 channel_info + 5 user_info",
+        "local_cpu_ms": 2.26,
+        "projected_network_only_100ms_rtt_s": 1.8,
+        "projected_network_only_200ms_rtt_s": 3.6,
+        "projected_e2e_with_agent_turns_s": 17.1
+      },
+      {
+        "workflow": "WF4_recent_dms_realistic",
+        "description": "List recent conversations across 50 DMs (cold, 30% latest metadata)",
+        "mcp_tool_calls": 16,
+        "http_total": 137,
+        "auth_test_calls": 16,
+        "auth_test_pct": 11.7,
+        "http_by_method": {
+          "auth.test": 16,
+          "conversations.list": 1,
+          "users.info": 50,
+          "conversations.info": 35,
+          "conversations.history": 35
+        },
+        "total_response_est_tokens": 10530,
+        "notes": "50 DMs, cold cache, 30% latest metadata present / 70% fallback",
+        "local_cpu_ms": 145.97,
+        "projected_network_only_100ms_rtt_s": 13.85,
+        "projected_network_only_200ms_rtt_s": 27.55,
+        "projected_e2e_with_agent_turns_s": 51.55
+      },
+      {
+        "workflow": "WF5_find_users_then_resolve_dm",
+        "description": "Find 'Alex' users via directory scan + resolve each DM",
+        "mcp_tool_calls": 12,
+        "http_total": 27,
+        "auth_test_calls": 12,
+        "auth_test_pct": 44.4,
+        "http_by_method": {
+          "auth.test": 12,
+          "users.list": 4,
+          "conversations.list": 11
+        },
+        "total_response_est_tokens": 2848,
+        "notes": "find_users('Alex') over 200 users -> 11 resolve_existing_conversations",
+        "local_cpu_ms": 2.02,
+        "projected_network_only_100ms_rtt_s": 2.7,
+        "projected_network_only_200ms_rtt_s": 5.4,
+        "projected_e2e_with_agent_turns_s": 23.4
+      }
+    ]
+  },
+  "internals": {
+    "emit_page_scaling": [
+      {
+        "payload_type": "plain_messages",
+        "requested_items": 10,
+        "returned_items": 10,
+        "wire_size_calls_per_emit": 11,
+        "latency_ms": {
+          "min": 0.191,
+          "p50": 0.201,
+          "mean": 0.202,
+          "p95": 0.222,
+          "max": 0.222,
+          "stdev": 0.009
+        }
+      },
+      {
+        "payload_type": "plain_messages",
+        "requested_items": 25,
+        "returned_items": 25,
+        "wire_size_calls_per_emit": 26,
+        "latency_ms": {
+          "min": 0.898,
+          "p50": 0.913,
+          "mean": 0.911,
+          "p95": 0.923,
+          "max": 0.923,
+          "stdev": 0.01
+        }
+      },
+      {
+        "payload_type": "plain_messages",
+        "requested_items": 50,
+        "returned_items": 50,
+        "wire_size_calls_per_emit": 51,
+        "latency_ms": {
+          "min": 3.2,
+          "p50": 3.218,
+          "mean": 3.219,
+          "p95": 3.24,
+          "max": 3.24,
+          "stdev": 0.013
+        }
+      },
+      {
+        "payload_type": "plain_messages",
+        "requested_items": 100,
+        "returned_items": 100,
+        "wire_size_calls_per_emit": 101,
+        "latency_ms": {
+          "min": 11.703,
+          "p50": 11.952,
+          "mean": 11.913,
+          "p95": 11.978,
+          "max": 11.978,
+          "stdev": 0.087
+        }
+      },
+      {
+        "payload_type": "rich_messages_with_blocks",
+        "requested_items": 10,
+        "returned_items": 10,
+        "wire_size_calls_per_emit": 11,
+        "latency_ms": {
+          "min": 0.365,
+          "p50": 0.368,
+          "mean": 0.371,
+          "p95": 0.382,
+          "max": 0.382,
+          "stdev": 0.006
+        }
+      },
+      {
+        "payload_type": "rich_messages_with_blocks",
+        "requested_items": 25,
+        "returned_items": 25,
+        "wire_size_calls_per_emit": 26,
+        "latency_ms": {
+          "min": 1.816,
+          "p50": 1.82,
+          "mean": 1.823,
+          "p95": 1.843,
+          "max": 1.843,
+          "stdev": 0.008
+        }
+      },
+      {
+        "payload_type": "rich_messages_with_blocks",
+        "requested_items": 50,
+        "returned_items": 50,
+        "wire_size_calls_per_emit": 51,
+        "latency_ms": {
+          "min": 6.603,
+          "p50": 6.632,
+          "mean": 6.628,
+          "p95": 6.65,
+          "max": 6.65,
+          "stdev": 0.015
+        }
+      },
+      {
+        "payload_type": "rich_messages_with_blocks",
+        "requested_items": 100,
+        "returned_items": 100,
+        "wire_size_calls_per_emit": 101,
+        "latency_ms": {
+          "min": 24.333,
+          "p50": 25.027,
+          "mean": 25.013,
+          "p95": 25.595,
+          "max": 25.595,
+          "stdev": 0.373
+        }
+      },
+      {
+        "payload_type": "oversized_500KiB_binary_search_excerpt",
+        "requested_items": 1,
+        "returned_items": 1,
+        "wire_size_calls_per_emit": -1,
+        "latency_ms": {
+          "min": 16.737,
+          "p50": 16.82,
+          "mean": 16.85,
+          "p95": 16.955,
+          "max": 16.955,
+          "stdev": 0.088
+        }
+      }
+    ],
+    "metadata_cache_sqlite": {
+      "single_put_ms": {
+        "min": 0.621,
+        "p50": 0.732,
+        "mean": 0.772,
+        "p95": 1.0,
+        "max": 1.746,
+        "stdev": 0.144
+      },
+      "single_get_ms": {
+        "min": 0.372,
+        "p50": 0.441,
+        "mean": 0.454,
+        "p95": 0.577,
+        "max": 0.814,
+        "stdev": 0.068
+      },
+      "total_100_sequential_gets_ms": 45.4,
+      "single_batched_sqlite_read_100_rows_ms": {
+        "min": 0.16,
+        "p50": 0.17,
+        "mean": 0.169,
+        "p95": 0.175,
+        "max": 0.175,
+        "stdev": 0.005
+      },
+      "batch_speedup_factor": 268.6
+    },
+    "redact_and_validate": {
+      "redact_ms": {
+        "50KiB": {
+          "min": 0.079,
+          "p50": 0.082,
+          "mean": 0.083,
+          "p95": 0.09,
+          "max": 0.09,
+          "stdev": 0.003
+        },
+        "200KiB": {
+          "min": 0.332,
+          "p50": 0.333,
+          "mean": 0.334,
+          "p95": 0.338,
+          "max": 0.338,
+          "stdev": 0.002
+        },
+        "1000KiB": {
+          "min": 1.654,
+          "p50": 1.668,
+          "mean": 2.303,
+          "p95": 7.977,
+          "max": 7.977,
+          "stdev": 1.994
+        }
+      },
+      "policy_validate": {
+        "iterations": 5000,
+        "total_ms": 5.39,
+        "us_per_call": 1.08,
+        "ops_per_sec": 927938
+      }
+    },
+    "read_lock_contention": {
+      "concurrent_calls": 4,
+      "simulated_io_per_call_ms": 50.0,
+      "ideal_parallel_ms": 50.0,
+      "actual_wall_ms": 55.34,
+      "serialization_factor": 1.11
+    }
+  },
+  "understandability": {
+    "scorecard": {
+      "overall_score_out_of_100": 50.4,
+      "dimensions": {
+        "schema_and_param_clarity": 36.9,
+        "message_self_containment": 30.0,
+        "signal_to_noise_efficiency": 43.3,
+        "completeness_transparency": 92.0,
+        "error_actionability": 50.0
+      }
+    },
+    "schema_audit": {
+      "tool_count": 13,
+      "total_parameters": 43,
+      "params_with_description": 0,
+      "param_description_coverage_pct": 0.0,
+      "params_with_enum_or_pattern_or_bounds": 17,
+      "param_constraint_coverage_pct": 39.5,
+      "opaque_unconstrained_string_params": [
+        "list_users.workspace",
+        "list_users.cursor",
+        "get_user_info.workspace",
+        "find_users.query",
+        "find_users.workspace",
+        "find_users.cursor",
+        "list_channels.workspace",
+        "list_channels.types",
+        "list_channels.cursor",
+        "get_channel_info.workspace",
+        "get_channel_history.workspace",
+        "get_channel_history.oldest",
+        "get_channel_history.latest",
+        "get_channel_history.cursor",
+        "resolve_existing_conversations.workspace",
+        "resolve_existing_conversations.cursor",
+        "get_thread.workspace",
+        "get_thread.cursor",
+        "search_messages.query",
+        "search_messages.workspace",
+        "search_messages.cursor",
+        "find_conversation.person_query",
+        "find_conversation.workspace",
+        "find_conversation.cursor",
+        "list_recent_conversations.workspace",
+        "list_recent_conversations.cursor"
+      ],
+      "overlap_clusters": [
+        {
+          "cluster": "Person / DM Lookup",
+          "tools": [
+            "find_conversation",
+            "find_users",
+            "list_users",
+            "resolve_existing_conversations",
+            "list_channels(types='im')"
+          ],
+          "count": 5,
+          "note": "5 overlapping tools can look up people or DMs; agents rely on prose instructions to pick find_conversation first."
+        },
+        {
+          "cluster": "Conversation Metadata",
+          "tools": [
+            "list_channels",
+            "get_channel_info",
+            "list_recent_conversations"
+          ],
+          "count": 3,
+          "note": "list_channels(types='im') omits person names and latest timestamps; list_recent_conversations only supports individual DMs (not channels/mpims)."
+        }
+      ],
+      "per_tool": [
+        {
+          "name": "list_workspaces",
+          "description_chars": 143,
+          "description_est_tokens": 24,
+          "param_count": 0,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 0,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "list_users",
+          "description_chars": 109,
+          "description_est_tokens": 20,
+          "param_count": 3,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "get_user_info",
+          "description_chars": 88,
+          "description_est_tokens": 16,
+          "param_count": 2,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "find_users",
+          "description_chars": 172,
+          "description_est_tokens": 29,
+          "param_count": 4,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "list_channels",
+          "description_chars": 147,
+          "description_est_tokens": 28,
+          "param_count": 4,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "get_channel_info",
+          "description_chars": 69,
+          "description_est_tokens": 13,
+          "param_count": 2,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "get_channel_history",
+          "description_chars": 145,
+          "description_est_tokens": 26,
+          "param_count": 6,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 2,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "resolve_existing_conversations",
+          "description_chars": 161,
+          "description_est_tokens": 30,
+          "param_count": 4,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 2,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "get_thread",
+          "description_chars": 146,
+          "description_est_tokens": 26,
+          "param_count": 5,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 3,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "search_messages",
+          "description_chars": 167,
+          "description_est_tokens": 41,
+          "param_count": 6,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 3,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "reader_status",
+          "description_chars": 143,
+          "description_est_tokens": 23,
+          "param_count": 0,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 0,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "find_conversation",
+          "description_chars": 280,
+          "description_est_tokens": 55,
+          "param_count": 4,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        },
+        {
+          "name": "list_recent_conversations",
+          "description_chars": 402,
+          "description_est_tokens": 78,
+          "param_count": 3,
+          "params_with_description": 0,
+          "params_with_strict_constraint": 1,
+          "additional_properties_forbidden": true
+        }
+      ]
+    },
+    "message_understandability": {
+      "sample_size_messages": 50,
+      "author_name_inline": false,
+      "unique_opaque_author_ids_in_50_msgs": 6,
+      "inline_user_mentions_unresolved": 25,
+      "total_unique_unresolved_user_ids": 16,
+      "extra_tool_calls_to_resolve_names": 16,
+      "iso8601_timestamp_inline": false,
+      "sample_raw_timestamp": "1765900000.000000",
+      "im_list_includes_person_name": false,
+      "messages_with_redundant_blocks": 50,
+      "redundant_block_est_tokens_in_50_msgs": 7825,
+      "redundant_block_pct_of_messages": 49.3
+    },
+    "error_actionability": {
+      "distinct_error_codes_in_src": 69,
+      "all_error_codes": [
+        "AMBIGUOUS_SLACK_INSTALLATION",
+        "BACKEND_CONTINUATION_UNAVAILABLE",
+        "CANCELLED",
+        "CONFIGURATION_CHANGED",
+        "CONFIG_SAVE_FAILED",
+        "CONTACT_INDEX_TOO_LARGE",
+        "CONTINUATION_MEMORY_FULL",
+        "CONVERSATION_SCOPE_UNVERIFIED",
+        "CURSOR_EXPIRED_OR_RESTARTED",
+        "CURSOR_IDENTITY_MISMATCH",
+        "CURSOR_SCOPE_MISMATCH",
+        "DEADLINE_EXCEEDED",
+        "DEFAULT_WORKSPACE_REQUIRED",
+        "HOST_CONFIG_INVALID",
+        "HTTP_ERROR",
+        "IDENTITY_UNVERIFIED",
+        "INSTALL_CONFLICT",
+        "INSTALL_FAILED",
+        "INVALID_ARGUMENT",
+        "INVALID_CONFIG",
+        "INVALID_CONFIG_FORMAT",
+        "INVALID_METADATA",
+        "INVALID_RESPONSE",
+        "INVALID_SESSION",
+        "INVALID_WORKSPACE_SELECTION",
+        "KEYCHAIN_DENIED",
+        "METADATA_CACHE_BUSY",
+        "METADATA_CACHE_UNAVAILABLE",
+        "METADATA_TOO_LARGE",
+        "METHOD_NOT_ALLOWED",
+        "NETWORK_ERROR",
+        "NOT_CONFIGURED",
+        "NO_WORKSPACE_SESSIONS",
+        "OUTPUT_BUDGET_TOO_SMALL",
+        "PAUSED",
+        "PROCESS_CHECK_FAILED",
+        "PYTHON_REQUIRED",
+        "RATE_LIMITED",
+        "REGISTRATION_CHANGED",
+        "REGISTRATION_CONFLICT",
+        "REGISTRATION_TRACKING_INVALID",
+        "REPEATED_CURSOR",
+        "REQUEST_BUDGET_EXCEEDED",
+        "RESPONSE_TOO_LARGE",
+        "SEARCH_SCOPE_UNVERIFIED",
+        "SESSION_MISSING",
+        "SETUP_IN_PROGRESS",
+        "SLACK_COOKIE_NOT_FOUND",
+        "SLACK_KEYCHAIN_ITEM_MISSING",
+        "SLACK_QUIT_FAILED",
+        "SLACK_REOPEN_FAILED",
+        "SLACK_RESTARTED",
+        "SLACK_RUNNING",
+        "SLACK_RUNNING_USE_EXPLICIT_QUIT_FLAG",
+        "SLACK_STORAGE_NOT_FOUND",
+        "SOURCE_CHECKOUT_REQUIRED",
+        "STORAGE_CHANGED",
+        "THREAD_SCOPE_UNVERIFIED",
+        "UNSAFE_CONFIG_PATH",
+        "UNSAFE_STORAGE_PATH",
+        "UNSUPPORTED_COOKIE_FORMAT",
+        "UNSUPPORTED_PLATFORM",
+        "UNSUPPORTED_STORAGE",
+        "USER_SCOPE_UNVERIFIED",
+        "WORKSPACE_AMBIGUOUS",
+        "WORKSPACE_IDENTITY_MISMATCH",
+        "WORKSPACE_NOT_FOUND",
+        "WORKSPACE_REQUIRED",
+        "WORKSPACE_SELECTION_REQUIRED"
+      ],
+      "mcp_error_payload_fields": [
+        "error",
+        "retry_after (only on RATE_LIMITED)"
+      ],
+      "includes_field_name_or_hint": false,
+      "generic_low_context_codes": [
+        "HTTP_ERROR",
+        "INVALID_ARGUMENT",
+        "INVALID_RESPONSE"
+      ],
+      "self_explanatory_codes": [
+        "CURSOR_EXPIRED_OR_RESTARTED",
+        "CURSOR_SCOPE_MISMATCH",
+        "DEADLINE_EXCEEDED",
+        "NOT_CONFIGURED",
+        "PAUSED",
+        "RATE_LIMITED",
+        "REQUEST_BUDGET_EXCEEDED",
+        "WORKSPACE_AMBIGUOUS",
+        "WORKSPACE_NOT_FOUND",
+        "WORKSPACE_REQUIRED"
+      ]
+    }
+  }
+}

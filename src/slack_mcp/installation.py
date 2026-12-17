@@ -1,14 +1,15 @@
-"""Install/remove only this reader's managed runtime; never authenticate implicitly."""
+"""Install/remove only this reader's managed runtime (<1 MB, zero external deps)."""
 
 from __future__ import annotations
+
 import json
-import os
 import shlex
 import shutil
-import subprocess
+import sys
 import uuid
 from pathlib import Path
-from slack_mcp.config import private_directory, load_config
+
+from slack_mcp.config import load_config, private_directory
 from slack_mcp.credential_store import CredentialStore
 from slack_mcp.policy import ReaderError, config_directory
 
@@ -32,6 +33,17 @@ def _managed(path: Path) -> bool:
         return False
 
 
+def _select_python() -> str:
+    """Prefer current Python 3.11+ interpreter (zero managed-venv bloat)."""
+    if sys.version_info >= (3, 11):
+        return sys.executable
+    for candidate in ("python3.13", "python3.12", "python3.11", "python3"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    raise ReaderError("PYTHON_REQUIRED")
+
+
 def install(support: Path | None = None, launcher: Path | None = None) -> dict:
     default_support, default_launcher = locations()
     support = support or default_support
@@ -46,52 +58,29 @@ def install(support: Path | None = None, launcher: Path | None = None) -> dict:
     private_directory(support)
     if runtime.is_symlink():
         raise ReaderError("INSTALL_CONFLICT")
-    uv = shutil.which("uv")
-    if not uv:
-        raise ReaderError("UV_REQUIRED")
     source = Path(__file__).resolve().parents[2]
-    if not all(
-        (source / f).is_file() for f in ("pyproject.toml", "uv.lock", "LICENSE.md")
-    ):
+    if not all((source / f).is_file() for f in ("pyproject.toml", "LICENSE.md")):
         raise ReaderError("SOURCE_CHECKOUT_REQUIRED")
+    python_bin = _select_python()
     stage = support / ("install-" + uuid.uuid4().hex)
     backup = support / ("previous-" + uuid.uuid4().hex)
     stage.mkdir(mode=0o700)
     replaced = False
     try:
-        for file in ("pyproject.toml", "uv.lock", "LICENSE.md", "README.md"):
-            shutil.copy2(source / file, stage / file)
+        for file in ("pyproject.toml", "LICENSE.md", "README.md"):
+            if (source / file).is_file():
+                shutil.copy2(source / file, stage / file)
         shutil.copytree(
             source / "src",
             stage / "src",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-        result = subprocess.run(
-            [
-                uv,
-                "sync",
-                "--frozen",
-                "--extra",
-                "setup",
-                "--no-editable",
-                "--managed-python",
-                "--python",
-                "3.11",
-                "--project",
-                str(stage),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        if result.returncode:
-            raise ReaderError("DEPENDENCY_INSTALL_FAILED")
         (stage / "INSTALL-INFO.json").write_text(
             json.dumps(
                 {
                     "application": "local-slack-mcp",
-                    "version": "0.2.0",
-                    "upstream": "46004b877b3d8b109451fa52590fd10b8735e3b1",
+                    "version": "0.3.0",
+                    "zero_dep_runtime": True,
                 }
             )
         )
@@ -105,8 +94,10 @@ def install(support: Path | None = None, launcher: Path | None = None) -> dict:
             temporary.write_text(
                 "#!/bin/sh\n"
                 + MARKER
+                + "\nexport PYTHONPATH="
+                + shlex.quote(str(runtime / "src"))
                 + "\nexec "
-                + shlex.quote(str(runtime / ".venv/bin/python"))
+                + shlex.quote(python_bin)
                 + ' -m slack_mcp.cli "$@"\n'
             )
             temporary.chmod(0o755)
@@ -123,8 +114,9 @@ def install(support: Path | None = None, launcher: Path | None = None) -> dict:
         return {
             "installed": True,
             "launcher": str(launcher),
-            "configured": False,
-            "next": "Run setup explicitly; no credentials were read during installation.",
+            "runtime": str(runtime),
+            "zero_dep_runtime": True,
+            "configured": (config_directory() / "config.json").is_file(),
         }
     except ReaderError:
         raise
@@ -160,7 +152,6 @@ def uninstall(
         credential_store = store or CredentialStore()
         for ref in [w.credential_ref for w in cfg.workspaces] + cfg.retired_refs:
             credential_store.delete(ref)
-    # Registration cleanup is handled through the specific tracked host entries, never broad config deletion.
     from slack_mcp.hosts import unregister_tracked
 
     unregister_tracked(config_path.parent)

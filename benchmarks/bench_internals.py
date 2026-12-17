@@ -1,24 +1,22 @@
-"""Benchmark 4: Internal CPU, pagination O(N^2), SQLite cache, redaction, validation, and lock contention."""
+"""Benchmark 4: Internal CPU, pagination O(N^2), SQLite cache, redaction, validation, and concurrency."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any
 
-import anyio
-
 from benchmarks.metrics import SyntheticWorkspace, summarize_samples
+from slack_mcp.auth import WorkspaceCredential
+from slack_mcp.mcp_stdio import StdioMCPServer
 from slack_mcp.metadata import MetadataCache
 import slack_mcp.pages as pages_mod
 from slack_mcp.pages import ContinuationStore, PageState, emit_page
 from slack_mcp.policy import validate
 from slack_mcp.reader import MAX_RESPONSE, _message, _redact
-from slack_mcp.auth import WorkspaceCredential
-from slack_mcp.tools.common import read_tool
-from mcp.server.fastmcp import FastMCP
 
 
 def _bench_emit_page_scaling() -> list[dict[str, Any]]:
@@ -82,7 +80,6 @@ def _bench_emit_page_scaling() -> list[dict[str, Any]]:
                 }
             )
 
-    # Oversized single message (500 KiB) binary search excerpting
     huge_item = {
         "ts": "1765900000.000100",
         "user": "U00000001",
@@ -119,7 +116,6 @@ def _bench_metadata_cache(tmp_dir: Path) -> dict[str, Any]:
     db_path = tmp_dir / "bench_metadata.sqlite3"
     cache = MetadataCache(path=db_path)
 
-    # Single puts (100 profiles)
     put_samples: list[float] = []
     for i in range(100):
         profile = {
@@ -137,7 +133,6 @@ def _bench_metadata_cache(tmp_dir: Path) -> dict[str, Any]:
         cache.put("scope_bench", "profile", f"U{i:08d}", profile)
         put_samples.append((time.perf_counter() - t0) * 1000.0)
 
-    # Sequential gets (100 profiles, as done in ContactScan.profiles())
     get_samples: list[float] = []
     t_all = time.perf_counter()
     for i in range(100):
@@ -147,17 +142,22 @@ def _bench_metadata_cache(tmp_dir: Path) -> dict[str, Any]:
         get_samples.append((time.perf_counter() - t0) * 1000.0)
     total_100_gets_ms = (time.perf_counter() - t_all) * 1000.0
 
-    # Compare against a single batched SQLite query over the exact same DB
     batch_samples: list[float] = []
     for _ in range(20):
         t0 = time.perf_counter()
-        with sqlite3.connect(db_path) as conn:
-            rows = conn.execute(
-                "SELECT key, value FROM metadata WHERE scope=? AND kind='profile'",
-                ("scope_bench",),
-            ).fetchall()
-            parsed = {k: json.loads(v) for k, v in rows}
+        if hasattr(cache, "get_many"):
+            parsed = cache.get_many(
+                "scope_bench", "profile", [f"U{i:08d}" for i in range(100)]
+            )
             assert len(parsed) == 100
+        else:
+            with sqlite3.connect(db_path) as conn:
+                rows = conn.execute(
+                    "SELECT key, value FROM metadata WHERE scope=? AND kind='profile'",
+                    ("scope_bench",),
+                ).fetchall()
+                parsed = {k: json.loads(v) for k, v in rows}
+                assert len(parsed) == 100
         batch_samples.append((time.perf_counter() - t0) * 1000.0)
 
     batch_mean = summarize_samples(batch_samples)["mean"]
@@ -174,7 +174,6 @@ def _bench_redact_and_validate() -> dict[str, Any]:
     secrets = ("xoxc-1234567890-abcdef", "xoxd-0987654321-fedcba")
     redact_results: dict[str, Any] = {}
     for target_kb in (50, 200, 1000):
-        # Build nested list of message dicts totaling ~target_kb
         n_items = max(1, (target_kb * 1024) // 400)
         payload = [
             {
@@ -193,7 +192,6 @@ def _bench_redact_and_validate() -> dict[str, Any]:
             samples.append((time.perf_counter() - t0) * 1000.0)
         redact_results[f"{target_kb}KiB"] = summarize_samples(samples)
 
-    # policy.validate throughput
     n_calls = 5000
     t0 = time.perf_counter()
     for _ in range(n_calls):
@@ -220,25 +218,33 @@ def _bench_redact_and_validate() -> dict[str, Any]:
 
 
 def _bench_read_lock_contention() -> dict[str, Any]:
-    """Demonstrate global _READ_LOCK serialization when 4 tool calls arrive concurrently."""
-    mcp = FastMCP("lock-bench", log_level="ERROR")
+    """Measure 4 concurrent 50ms tool calls on StdioMCPServer."""
+    srv = StdioMCPServer("lock-bench")
     simulated_io_s = 0.05
 
-    @read_tool(mcp)
     def slow_read(idx: int) -> dict:
         time.sleep(simulated_io_s)
         return {"idx": idx}
 
-    tool = next(t for t in mcp._tool_manager.list_tools() if t.name == "slow_read")
+    srv.register_tool(
+        "slow_read",
+        "Simulated I/O tool",
+        {
+            "type": "object",
+            "properties": {"idx": {"type": "integer"}},
+            "required": ["idx"],
+        },
+        slow_read,
+    )
 
-    async def _run_concurrent(n: int) -> float:
-        t0 = time.perf_counter()
-        async with anyio.create_task_group() as tg:
-            for i in range(n):
-                tg.start_soon(tool.fn, i)
-        return (time.perf_counter() - t0) * 1000.0
-
-    wall_ms = anyio.run(_run_concurrent, 4)
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [
+            pool.submit(srv.call_tool_sync, "slow_read", {"idx": i}) for i in range(4)
+        ]
+        for f in futs:
+            assert f.result()["isError"] is False
+    wall_ms = (time.perf_counter() - t0) * 1000.0
     return {
         "concurrent_calls": 4,
         "simulated_io_per_call_ms": simulated_io_s * 1000.0,

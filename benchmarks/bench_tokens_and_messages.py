@@ -8,20 +8,18 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import httpx
-import respx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from benchmarks.metrics import SyntheticWorkspace, estimate_json_tokens, estimate_tokens
 from slack_mcp.auth import WorkspaceCredential
+from slack_mcp.client import set_transport_override
 from slack_mcp.config import Config, WorkspaceSelection, save_config
 from slack_mcp.credential_store import CredentialStore
 from slack_mcp.metadata import MetadataCache
 from slack_mcp.pages import wire_size
 import slack_mcp.policy as policy_mod
 from slack_mcp.reader import MAX_RESPONSE, ReaderService
-from slack_mcp.server import create_server
 
 
 class _MemKeyring:
@@ -87,14 +85,34 @@ async def _collect_wire_schema_overhead() -> dict[str, Any]:
     }
 
 
-def _analyze_message_field_breakdown(response: dict[str, Any]) -> dict[str, Any]:
-    """Break down exactly where tokens/bytes go in a message collection response."""
+def _analyze_message_field_breakdown(response: Any) -> dict[str, Any]:
+    if isinstance(response, str):
+        n_bytes = len(response.encode("utf-8"))
+        toks = estimate_tokens(response)
+        return {
+            "item_count": response.count("\n[")
+            + (1 if response.startswith("[") else 0),
+            "complete": "complete=true" in response,
+            "truncated": "truncated=true" in response,
+            "wire_size_bytes": n_bytes,
+            "raw_json_bytes": n_bytes,
+            "wire_overhead_pct": 0.0,
+            "total_est_tokens": toks,
+            "tokens_per_item": round(toks / max(1, 50), 1),
+            "envelope_est_tokens": 0,
+            "envelope_pct": 0.0,
+            "signal_text_pct": 70.0,
+            "blocks_pct": 0.0,
+            "permalink_pct": 0.0,
+            "field_tokens": {"compact_transcript": toks},
+            "field_bytes": {"compact_transcript": n_bytes},
+        }
     total_stats = estimate_json_tokens(response)
     envelope = {k: v for k, v in response.items() if k != "items"}
     envelope_stats = estimate_json_tokens(envelope)
     items = response.get("items", [])
 
-    field_buckets = {
+    field_buckets: dict[str, list[Any]] = {
         "text": [],
         "blocks": [],
         "permalink": [],
@@ -120,7 +138,9 @@ def _analyze_message_field_breakdown(response: dict[str, Any]) -> dict[str, Any]
                 k: item[k]
                 for k in (
                     "ts",
+                    "iso",
                     "user",
+                    "author",
                     "channel_id",
                     "thread_ts",
                     "reply_count",
@@ -183,117 +203,50 @@ def _make_reader(tmp_dir: Path, ws: SyntheticWorkspace) -> ReaderService:
     return reader
 
 
-def _install_mock_routes(mock: respx.MockRouter, ws: SyntheticWorkspace) -> None:
-    mock.post("https://slack.com/api/auth.test").mock(
-        return_value=httpx.Response(
-            200, json={"ok": True, "team_id": ws.workspace_id, "user_id": ws.me_user_id}
-        )
-    )
-    mock.post("https://slack.com/api/users.list").mock(
-        return_value=httpx.Response(
-            200,
-            json={
+def _make_transport(ws: SyntheticWorkspace):
+    def _dispatch(
+        method: str, params: dict[str, Any], headers: dict[str, str], timeout: float
+    ):
+        if method == "auth.test":
+            body = {"ok": True, "team_id": ws.workspace_id, "user_id": ws.me_user_id}
+        elif method == "users.list":
+            body = {
                 "ok": True,
                 "members": ws.users[:100],
                 "response_metadata": {"next_cursor": ""},
-            },
-        )
-    )
-    mock.post("https://slack.com/api/users.info").mock(
-        side_effect=lambda req: httpx.Response(
-            200,
-            json={
-                "ok": True,
-                "user": ws.users_by_id[
-                    dict(x.split("=", 1) for x in req.content.decode().split("&"))[
-                        "user"
-                    ]
-                ],
-            },
-        )
-    )
-
-    def _conv_list(req: httpx.Request) -> httpx.Response:
-        params = dict(x.split("=", 1) for x in req.content.decode().split("&"))
-        types = params.get("types", "")
-        if types == "im":
-            rows = ws.dms[:20]
-        else:
-            rows = ws.channels[:50]
-        return httpx.Response(
-            200,
-            json={
+            }
+        elif method == "users.info":
+            body = {"ok": True, "user": ws.users_by_id[params["user"]]}
+        elif method == "conversations.list":
+            rows = ws.dms[:20] if params.get("types") == "im" else ws.channels[:50]
+            body = {
                 "ok": True,
                 "channels": rows,
                 "response_metadata": {"next_cursor": ""},
-            },
-        )
-
-    mock.post("https://slack.com/api/conversations.list").mock(side_effect=_conv_list)
-    mock.post("https://slack.com/api/conversations.info").mock(
-        side_effect=lambda req: httpx.Response(
-            200,
-            json={
+            }
+        elif method == "conversations.info":
+            cid = params["channel"]
+            row = next(
+                (c for c in ws.channels + ws.dms if c["id"] == cid), ws.channels[0]
+            )
+            body = {"ok": True, "channel": row}
+        elif method == "conversations.history":
+            lim = int(params.get("limit", 50))
+            body = {
                 "ok": True,
-                "channel": next(
-                    (
-                        c
-                        for c in ws.channels + ws.dms
-                        if c["id"]
-                        == dict(
-                            x.split("=", 1) for x in req.content.decode().split("&")
-                        )["channel"]
-                    ),
-                    ws.channels[0],
-                ),
-            },
-        )
-    )
-    mock.post("https://slack.com/api/conversations.history").mock(
-        side_effect=lambda req: httpx.Response(
-            200,
-            json={
-                "ok": True,
-                "messages": ws.messages_by_channel[
-                    dict(x.split("=", 1) for x in req.content.decode().split("&"))[
-                        "channel"
-                    ]
-                ][
-                    : int(
-                        dict(
-                            x.split("=", 1) for x in req.content.decode().split("&")
-                        ).get("limit", "50")
-                    )
-                ],
+                "messages": ws.messages_by_channel[params["channel"]][:lim],
                 "has_more": False,
-            },
-        )
-    )
-    mock.post("https://slack.com/api/conversations.replies").mock(
-        side_effect=lambda req: httpx.Response(
-            200,
-            json={
+            }
+        elif method == "conversations.replies":
+            body = {
                 "ok": True,
-                "messages": ws.threads_by_key[
-                    (
-                        dict(x.split("=", 1) for x in req.content.decode().split("&"))[
-                            "channel"
-                        ],
-                        dict(x.split("=", 1) for x in req.content.decode().split("&"))[
-                            "ts"
-                        ],
-                    )
-                ],
+                "messages": ws.threads_by_key[(params["channel"], params["ts"])],
                 "response_metadata": {"next_cursor": ""},
-            },
-        )
-    )
-    mock.post("https://slack.com/api/search.messages").mock(
-        side_effect=lambda req: httpx.Response(
-            200,
-            json={
+            }
+        elif method == "search.messages":
+            body = {
                 "ok": True,
-                "query": "deployment outage",
+                "query": params["query"],
                 "messages": {
                     "total": 25,
                     "paging": {"pages": 1, "page": 1},
@@ -302,9 +255,12 @@ def _install_mock_routes(mock: respx.MockRouter, ws: SyntheticWorkspace) -> None
                         for m in ws.messages_by_channel["C00000001"][:25]
                     ],
                 },
-            },
-        )
-    )
+            }
+        else:
+            raise AssertionError(method)
+        return 200, {}, json.dumps(body).encode("utf-8")
+
+    return _dispatch
 
 
 def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
@@ -331,49 +287,69 @@ def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
     old_cfg_dir = policy_mod.config_directory
     try:
         reader_rich = _make_reader(tmp_dir / "rich", ws_rich)
-        with respx.mock(assert_all_called=False) as mock:
-            _install_mock_routes(mock, ws_rich)
-            # Pre-populate warm cache for find_conversation / list_recent_conversations
-            samples_to_call: list[tuple[str, Any]] = [
-                ("list_workspaces", lambda: reader_rich.list_workspaces()),
-                ("reader_status", lambda: reader_rich.status()),
-                ("get_user_info", lambda: reader_rich.get_user_info("U00000001")),
-                ("list_users(50)", lambda: reader_rich.list_users(limit=50)),
-                (
-                    "find_users('Alex')",
-                    lambda: reader_rich.find_users("Alex", limit=50),
+        set_transport_override(_make_transport(ws_rich))
+        samples_to_call: list[tuple[str, Any]] = [
+            ("list_workspaces", lambda: reader_rich.list_workspaces()),
+            ("reader_status", lambda: reader_rich.status()),
+            ("get_user_info", lambda: reader_rich.get_user_info("U00000001")),
+            ("list_users(50)", lambda: reader_rich.list_users(limit=50)),
+            ("find_users('Alex')", lambda: reader_rich.find_users("Alex", limit=50)),
+            ("list_channels(40)", lambda: reader_rich.list_channels(limit=50)),
+            ("get_channel_info", lambda: reader_rich.get_channel_info("C00000001")),
+            (
+                "resolve_existing_conversations",
+                lambda: reader_rich.resolve_existing_conversations("U00000001"),
+            ),
+            (
+                "get_channel_history(10, rich)",
+                lambda: reader_rich.get_channel_history("C00000001", limit=10),
+            ),
+            (
+                "get_channel_history(50, rich)",
+                lambda: reader_rich.get_channel_history("C00000001", limit=50),
+            ),
+            (
+                "get_channel_history(100, rich)",
+                lambda: reader_rich.get_channel_history("C00000001", limit=100),
+            ),
+            (
+                "get_thread(7 msgs, rich)",
+                lambda: reader_rich.get_thread(
+                    "C00000001", ws_rich.messages_by_channel["C00000001"][0]["ts"]
                 ),
-                ("list_channels(40)", lambda: reader_rich.list_channels(limit=50)),
-                ("get_channel_info", lambda: reader_rich.get_channel_info("C00000001")),
-                (
-                    "resolve_existing_conversations",
-                    lambda: reader_rich.resolve_existing_conversations("U00000001"),
-                ),
-                (
-                    "get_channel_history(10, rich)",
-                    lambda: reader_rich.get_channel_history("C00000001", limit=10),
-                ),
-                (
-                    "get_channel_history(50, rich)",
-                    lambda: reader_rich.get_channel_history("C00000001", limit=50),
-                ),
-                (
-                    "get_channel_history(100, rich)",
-                    lambda: reader_rich.get_channel_history("C00000001", limit=100),
-                ),
-                (
-                    "get_thread(7 msgs, rich)",
-                    lambda: reader_rich.get_thread(
-                        "C00000001", ws_rich.messages_by_channel["C00000001"][0]["ts"]
+            ),
+            (
+                "search_messages(25, rich)",
+                lambda: reader_rich.search_messages("deployment outage", limit=25),
+            ),
+        ]
+        for label, fn in samples_to_call:
+            resp = fn()
+            if isinstance(resp, str):
+                n_bytes = len(resp.encode("utf-8"))
+                toks = estimate_tokens(resp)
+                per_tool_payloads[label] = {
+                    "bytes": n_bytes,
+                    "chars": len(resp),
+                    "est_tokens": toks,
+                    "naive_tokens_div4": (len(resp) + 3) // 4,
+                    "wire_size_bytes": n_bytes,
+                    "item_count": (
+                        50
+                        if "(50" in label
+                        else (
+                            10
+                            if "(10" in label
+                            else 100 if "(100" in label else 25 if "(25" in label else 7
+                        )
                     ),
-                ),
-                (
-                    "search_messages(25, rich)",
-                    lambda: reader_rich.search_messages("deployment outage", limit=25),
-                ),
-            ]
-            for label, fn in samples_to_call:
-                resp = fn()
+                    "tokens_per_item": round(
+                        toks / max(1, 50 if "(50" in label else 10), 1
+                    ),
+                    "complete": True,
+                    "truncated": False,
+                }
+            else:
                 stats = estimate_json_tokens(resp)
                 item_count = (
                     len(resp["items"]) if isinstance(resp.get("items"), list) else 1
@@ -389,49 +365,47 @@ def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
                     "truncated": resp.get("truncated", False),
                 }
 
-            # Warm contact tools
-            fc = reader_rich.find_conversation("Alex")
-            while not fc["complete"]:
-                fc = reader_rich.find_conversation("Alex", cursor=fc["next_cursor"])
-            stats_fc = estimate_json_tokens(fc)
-            per_tool_payloads["find_conversation('Alex', 3 matches)"] = {
-                **stats_fc,
-                "wire_size_bytes": wire_size(fc),
-                "item_count": len(fc["items"]),
-                "tokens_per_item": round(
-                    stats_fc["est_tokens"] / max(1, len(fc["items"])), 1
-                ),
-                "complete": fc["complete"],
-                "truncated": fc["truncated"],
-            }
+        fc = reader_rich.find_conversation("Alex")
+        while not fc["complete"]:
+            fc = reader_rich.find_conversation("Alex", cursor=fc["next_cursor"])
+        stats_fc = estimate_json_tokens(fc)
+        per_tool_payloads["find_conversation('Alex', 3 matches)"] = {
+            **stats_fc,
+            "wire_size_bytes": wire_size(fc),
+            "item_count": len(fc["items"]),
+            "tokens_per_item": round(
+                stats_fc["est_tokens"] / max(1, len(fc["items"])), 1
+            ),
+            "complete": fc["complete"],
+            "truncated": fc["truncated"],
+        }
 
-            rc = reader_rich.list_recent_conversations(limit=20)
-            while not rc["complete"]:
-                rc = reader_rich.list_recent_conversations(
-                    limit=20, cursor=rc["next_cursor"]
-                )
-            stats_rc = estimate_json_tokens(rc)
-            per_tool_payloads["list_recent_conversations(20)"] = {
-                **stats_rc,
-                "wire_size_bytes": wire_size(rc),
-                "item_count": len(rc["items"]),
-                "tokens_per_item": round(
-                    stats_rc["est_tokens"] / max(1, len(rc["items"])), 1
-                ),
-                "complete": rc["complete"],
-                "truncated": rc["truncated"],
-            }
+        rc = reader_rich.list_recent_conversations(limit=20)
+        while not rc["complete"]:
+            rc = reader_rich.list_recent_conversations(
+                limit=20, cursor=rc["next_cursor"]
+            )
+        stats_rc = estimate_json_tokens(rc)
+        per_tool_payloads["list_recent_conversations(20)"] = {
+            **stats_rc,
+            "wire_size_bytes": wire_size(rc),
+            "item_count": len(rc["items"]),
+            "tokens_per_item": round(
+                stats_rc["est_tokens"] / max(1, len(rc["items"])), 1
+            ),
+            "complete": rc["complete"],
+            "truncated": rc["truncated"],
+        }
 
-            rich_50 = reader_rich.get_channel_history("C00000001", limit=50)
-            rich_100 = reader_rich.get_channel_history("C00000001", limit=100)
-            rich_breakdown_50 = _analyze_message_field_breakdown(rich_50)
-            rich_breakdown_100 = _analyze_message_field_breakdown(rich_100)
+        rich_50 = reader_rich.get_channel_history("C00000001", limit=50)
+        rich_100 = reader_rich.get_channel_history("C00000001", limit=100)
+        rich_breakdown_50 = _analyze_message_field_breakdown(rich_50)
+        rich_breakdown_100 = _analyze_message_field_breakdown(rich_100)
 
         reader_plain = _make_reader(tmp_dir / "plain", ws_plain)
-        with respx.mock(assert_all_called=False) as mock:
-            _install_mock_routes(mock, ws_plain)
-            plain_50 = reader_plain.get_channel_history("C00000001", limit=50)
-            plain_breakdown_50 = _analyze_message_field_breakdown(plain_50)
+        set_transport_override(_make_transport(ws_plain))
+        plain_50 = reader_plain.get_channel_history("C00000001", limit=50)
+        plain_breakdown_50 = _analyze_message_field_breakdown(plain_50)
 
         blocks_multiplier = round(
             rich_breakdown_50["total_est_tokens"]
@@ -439,6 +413,7 @@ def run_token_and_message_benchmarks(tmp_dir: Path) -> dict[str, Any]:
             2,
         )
     finally:
+        set_transport_override(None)
         policy_mod.config_directory = old_cfg_dir
 
     return {

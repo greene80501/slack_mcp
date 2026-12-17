@@ -1,10 +1,11 @@
-"""Benchmark 1: Spin-up, import, server creation, and end-to-end stdio lifecycle latency."""
+"""Benchmark 1: Spin-up, import, server creation, disk footprint, and end-to-end stdio lifecycle latency."""
 
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from benchmarks.metrics import summarize_samples
+from slack_mcp.installation import install
 from slack_mcp.server import create_server
 
 
@@ -21,18 +23,16 @@ def _bench_cold_import(module: str, runs: int = 5) -> dict[str, float]:
     samples: list[float] = []
     for _ in range(runs):
         t0 = time.perf_counter()
-        proc = subprocess.run(
+        subprocess.run(
             [sys.executable, "-c", f"import {module}"],
             capture_output=True,
             check=True,
         )
-        _ = proc
         samples.append((time.perf_counter() - t0) * 1000.0)
     return summarize_samples(samples)
 
 
 def _bench_create_server(runs: int = 20) -> dict[str, float]:
-    # Warm import first
     create_server()
     samples: list[float] = []
     for _ in range(runs):
@@ -43,7 +43,6 @@ def _bench_create_server(runs: int = 20) -> dict[str, float]:
 
 
 def _measure_child_rss_mb(command: list[str]) -> float | None:
-    """Measure peak RSS (MB) of a short-lived process on macOS via /usr/bin/time -l."""
     try:
         proc = subprocess.run(
             ["/usr/bin/time", "-l", *command],
@@ -60,6 +59,17 @@ def _measure_child_rss_mb(command: list[str]) -> float | None:
     return None
 
 
+def _measure_installed_runtime_kb() -> float:
+    with tempfile.TemporaryDirectory(prefix="slack-mcp-size-") as td:
+        support = Path(td) / "support"
+        launcher = Path(td) / "bin" / "local-slack-mcp"
+        install(support=support, launcher=launcher)
+        total = sum(
+            p.stat().st_size for p in (support / "runtime").rglob("*") if p.is_file()
+        )
+        return round(total / 1024.0, 1)
+
+
 async def _stdio_roundtrip_once(command: str, args: list[str]) -> dict[str, float]:
     params = StdioServerParameters(command=command, args=args)
     t_start = time.perf_counter()
@@ -69,14 +79,24 @@ async def _stdio_roundtrip_once(command: str, args: list[str]) -> dict[str, floa
             await session.initialize()
             t_init = time.perf_counter()
 
-            await session.list_tools()
+            tools = await session.list_tools()
             t_list = time.perf_counter()
 
-            res1 = await session.call_tool("reader_status", {})
+            status_tool = (
+                "slack_status"
+                if any(t.name == "slack_status" for t in tools.tools)
+                else "reader_status"
+            )
+            res1 = await session.call_tool(status_tool, {})
             assert res1.isError is False
             t_status = time.perf_counter()
 
-            res2 = await session.call_tool("list_workspaces", {})
+            ws_tool = (
+                "slack_status"
+                if any(t.name == "slack_status" for t in tools.tools)
+                else "list_workspaces"
+            )
+            res2 = await session.call_tool(ws_tool, {})
             assert res2.isError is False
             t_ws = time.perf_counter()
 
@@ -112,7 +132,7 @@ def run_startup_benchmarks() -> dict[str, Any]:
         "python_noop": _bench_cold_import("sys", runs=5),
         "slack_mcp.policy": _bench_cold_import("slack_mcp.policy", runs=5),
         "slack_mcp.reader": _bench_cold_import("slack_mcp.reader", runs=5),
-        "mcp.server.fastmcp": _bench_cold_import("mcp.server.fastmcp", runs=5),
+        "slack_mcp.mcp_stdio": _bench_cold_import("slack_mcp.mcp_stdio", runs=5),
         "slack_mcp.server": _bench_cold_import("slack_mcp.server", runs=5),
         "slack_mcp.cli": _bench_cold_import("slack_mcp.cli", runs=5),
     }
@@ -125,6 +145,8 @@ def run_startup_benchmarks() -> dict[str, Any]:
             "from slack_mcp.server import create_server; create_server()",
         ]
     )
+    runtime_kb = _measure_installed_runtime_kb()
+
     cli_status_samples: list[float] = []
     for _ in range(5):
         t0 = time.perf_counter()
@@ -138,6 +160,7 @@ def run_startup_benchmarks() -> dict[str, Any]:
         "cli_status_subprocess_ms": summarize_samples(cli_status_samples),
         "dev_venv_stdio": dev_stdio,
         "server_peak_rss_mb": dev_rss_mb,
+        "installed_runtime_kb": runtime_kb,
     }
 
     if installed_cli.is_file():

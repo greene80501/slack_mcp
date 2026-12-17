@@ -4,14 +4,13 @@ import threading
 import time
 from pathlib import Path
 
-import httpx
 import pytest
-import respx
 
 from slack_mcp.auth import WorkspaceCredential, verify_identity
 from slack_mcp.client import SlackClient
 from slack_mcp.policy import ReadMethod, ReaderError, RequestBudget, validate
 from tests.conftest import (
+    MockSlackTransport,
     TEST_COOKIE,
     TEST_TOKEN,
     TEST_WORKSPACE_ID,
@@ -94,14 +93,11 @@ class TestPolicyValidation:
         [
             ("auth.test", {"extra": 1}),
             ("users.info", {}),
-            ("users.info", {"user": "C12345"}),  # wrong prefix
-            ("conversations.info", {"channel": "U12345"}),  # wrong prefix
+            ("users.info", {"user": "C12345"}),
+            ("conversations.info", {"channel": "U12345"}),
             ("conversations.history", {"channel": "C123", "limit": 0}),
             ("conversations.history", {"channel": "C123", "limit": 101}),
-            (
-                "conversations.history",
-                {"channel": "C123", "limit": True},
-            ),  # bool is subclass of int
+            ("conversations.history", {"channel": "C123", "limit": True}),
             ("conversations.history", {"channel": "C123", "inclusive": 1}),
             ("conversations.history", {"channel": "C123", "oldest": "not-a-ts"}),
             ("conversations.list", {"types": "im,invalid_type"}),
@@ -169,112 +165,110 @@ class TestSlackClient:
             "Acme", TEST_WORKSPACE_URL, TEST_TOKEN, TEST_COOKIE, TEST_WORKSPACE_ID
         )
 
-    @respx.mock
     def test_valid_request_and_identity_verification(self, tmp_path: Path) -> None:
-        route = respx.post("https://slack.com/api/auth.test").mock(
-            return_value=httpx.Response(
-                200,
-                json={"ok": True, "team_id": TEST_WORKSPACE_ID, "user_id": "U12345"},
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                json_body={
+                    "ok": True,
+                    "team_id": TEST_WORKSPACE_ID,
+                    "user_id": "U12345",
+                },
             )
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            ident = verify_identity(client, self._cred(), budget)
-        assert ident == {"workspace_id": TEST_WORKSPACE_ID, "user_id": "U12345"}
-        assert route.call_count == 1
-        req = route.calls[0].request
-        assert req.headers["Authorization"] == f"Bearer {TEST_TOKEN}"
-        assert req.headers["Cookie"] == f"d={TEST_COOKIE}"
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                ident = verify_identity(client, self._cred(), budget)
+            assert ident == {"workspace_id": TEST_WORKSPACE_ID, "user_id": "U12345"}
+            assert mock.call_count("auth.test") == 1
+            _, _, hdrs = mock.calls[0]
+            assert hdrs["Authorization"] == f"Bearer {TEST_TOKEN}"
+            assert hdrs["Cookie"] == f"d={TEST_COOKIE}"
 
-    @respx.mock
     def test_identity_mismatch_rejected(self, tmp_path: Path) -> None:
-        respx.post("https://slack.com/api/auth.test").mock(
-            return_value=httpx.Response(
-                200, json={"ok": True, "team_id": "TOTHER999", "user_id": "U12345"}
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                json_body={"ok": True, "team_id": "TOTHER999", "user_id": "U12345"},
             )
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            with pytest.raises(ReaderError) as exc:
-                verify_identity(client, self._cred(), budget)
-        assert exc.value.code == "WORKSPACE_IDENTITY_MISMATCH"
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                with pytest.raises(ReaderError) as exc:
+                    verify_identity(client, self._cred(), budget)
+            assert exc.value.code == "WORKSPACE_IDENTITY_MISMATCH"
 
-    @respx.mock
     def test_429_retry_once_then_succeed(self, tmp_path: Path) -> None:
-        route = respx.post("https://slack.com/api/auth.test").mock(
-            side_effect=[
-                httpx.Response(429, headers={"Retry-After": "0"}),
-                httpx.Response(
-                    200,
-                    json={
-                        "ok": True,
-                        "team_id": TEST_WORKSPACE_ID,
-                        "user_id": "U12345",
-                    },
-                ),
-            ]
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            data = client.request("auth.test", {}, budget)
-        assert data["ok"] is True
-        assert route.call_count == 2
-        assert budget.remaining_requests == 8
-
-    @respx.mock
-    def test_429_twice_raises_rate_limited(self, tmp_path: Path) -> None:
-        respx.post("https://slack.com/api/auth.test").mock(
-            side_effect=[
-                httpx.Response(429, headers={"Retry-After": "0"}),
-                httpx.Response(429, headers={"Retry-After": "30"}),
-            ]
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            with pytest.raises(ReaderError) as exc:
-                client.request("auth.test", {}, budget)
-        assert exc.value.code == "RATE_LIMITED"
-        assert exc.value.retry_after == 30
-
-    @respx.mock
-    def test_redirect_refused_as_http_error(self, tmp_path: Path) -> None:
-        respx.post("https://slack.com/api/auth.test").mock(
-            return_value=httpx.Response(
-                302, headers={"Location": "https://evil.example.com/"}
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                side_effect=[
+                    (429, {"retry-after": "0"}, b""),
+                    (
+                        200,
+                        {},
+                        {"ok": True, "team_id": TEST_WORKSPACE_ID, "user_id": "U12345"},
+                    ),
+                ],
             )
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            with pytest.raises(ReaderError) as exc:
-                client.request("auth.test", {}, budget)
-        assert exc.value.code == "HTTP_ERROR"
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                data = client.request("auth.test", {}, budget)
+            assert data["ok"] is True
+            assert mock.call_count("auth.test") == 2
+            assert budget.remaining_requests == 8
 
-    @respx.mock
+    def test_429_twice_raises_rate_limited(self, tmp_path: Path) -> None:
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                side_effect=[
+                    (429, {"retry-after": "0"}, b""),
+                    (429, {"retry-after": "30"}, b""),
+                ],
+            )
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                with pytest.raises(ReaderError) as exc:
+                    client.request("auth.test", {}, budget)
+            assert exc.value.code == "RATE_LIMITED"
+            assert exc.value.retry_after == 30
+
+    def test_redirect_refused_as_http_error(self, tmp_path: Path) -> None:
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                status=302,
+                headers={"Location": "https://evil.example.com/"},
+                raw_body=b"",
+            )
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                with pytest.raises(ReaderError) as exc:
+                    client.request("auth.test", {}, budget)
+            assert exc.value.code == "HTTP_ERROR"
+
     def test_safe_vs_unknown_slack_error(self, tmp_path: Path) -> None:
-        respx.post("https://slack.com/api/auth.test").mock(
-            side_effect=[
-                httpx.Response(200, json={"ok": False, "error": "token_revoked"}),
-                httpx.Response(
-                    200, json={"ok": False, "error": "weird_internal_xoxc_leak"}
-                ),
-            ]
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            with pytest.raises(ReaderError) as exc1:
-                client.request("auth.test", {}, budget)
-            assert exc1.value.code == "token_revoked"
-            with pytest.raises(ReaderError) as exc2:
-                client.request("auth.test", {}, budget)
-            assert exc2.value.code == "SLACK_API_ERROR"
+        with MockSlackTransport() as mock:
+            mock.route(
+                "auth.test",
+                side_effect=[
+                    {"ok": False, "error": "token_revoked"},
+                    {"ok": False, "error": "weird_internal_xoxc_leak"},
+                ],
+            )
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                with pytest.raises(ReaderError) as exc1:
+                    client.request("auth.test", {}, budget)
+                assert exc1.value.code == "token_revoked"
+                with pytest.raises(ReaderError) as exc2:
+                    client.request("auth.test", {}, budget)
+                assert exc2.value.code == "SLACK_API_ERROR"
 
-    @respx.mock
     def test_response_too_large_rejected(self, tmp_path: Path) -> None:
-        respx.post("https://slack.com/api/users.list").mock(
-            return_value=httpx.Response(200, content=b"x" * (8 * 1024 * 1024 + 10))
-        )
-        budget = RequestBudget(pause_path=tmp_path / "paused")
-        with SlackClient(self._cred()) as client:
-            with pytest.raises(ReaderError) as exc:
-                client.request("users.list", {}, budget)
-        assert exc.value.code == "RESPONSE_TOO_LARGE"
+        with MockSlackTransport() as mock:
+            mock.route("users.list", raw_body=b"x" * (8 * 1024 * 1024 + 10))
+            budget = RequestBudget(pause_path=tmp_path / "paused")
+            with SlackClient(self._cred()) as client:
+                with pytest.raises(ReaderError) as exc:
+                    client.request("users.list", {}, budget)
+            assert exc.value.code == "RESPONSE_TOO_LARGE"
