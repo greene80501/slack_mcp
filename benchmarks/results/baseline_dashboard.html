@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Local Slack MCP Baseline Benchmarks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground, #111827);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .dash { display: flex; flex-direction: column; gap: 14px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 560px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two-col { grid-template-columns: 1fr !important; }
+  }
+  .kpi {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+  .kpi-value {
+    font-size: 20px;
+    font-weight: 700;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color: var(--foreground, #111827);
+  }
+  .kpi-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin-top: 2px;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .panel {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+  }
+  .panel-sub {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+    margin: 0 0 12px 0;
+  }
+  .bar-list { display: flex; flex-direction: column; gap: 8px; }
+  .bar-row { display: flex; flex-direction: column; gap: 3px; }
+  .bar-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+  }
+  .bar-val {
+    font-family: var(--font-mono, monospace);
+    font-weight: 600;
+  }
+  .bar-track {
+    height: 10px;
+    background: var(--secondary, #e2e8f0);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .bar-fill { height: 100%; border-radius: 5px; }
+  .c1 { background: var(--chart-1, #2563eb); }
+  .c2 { background: var(--chart-2, #10b981); }
+  .c3 { background: var(--chart-3, #f59e0b); }
+  .c4 { background: var(--chart-4, #ef4444); }
+  .c5 { background: var(--chart-5, #8b5cf6); }
+  .c6 { background: var(--chart-6, #06b6d4); }
+  .stacked-bar {
+    display: flex;
+    height: 24px;
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 8px 0 10px 0;
+    border: 1px solid var(--border, #cbd5e1);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .svg-wrap { width: 100%; height: 185px; }
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    white-space: nowrap;
+  }
+  th {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    color: var(--muted-foreground, #64748b);
+    font-weight: 600;
+  }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--font-mono, monospace);
+  }
+  .badge-warn {
+    color: var(--destructive, #dc2626);
+    font-weight: 600;
+  }
+  .badge-ok {
+    color: var(--success, #16a34a);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="dash">
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Stdio Cold TTFR</div>
+      <div class="kpi-value">195 ms</div>
+      <div class="kpi-sub">90% FastMCP import · 55 MB RSS</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Upfront Schema Tax</div>
+      <div class="kpi-value">3,541 tok</div>
+      <div class="kpi-sub">13 tools (3,391) + instr (150)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">50-Msg Block Bloat</div>
+      <div class="kpi-value">1.96x</div>
+      <div class="kpi-sub">47.7% blocks vs 12.7% text</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Understandability</div>
+      <div class="kpi-value">50.4 / 100</div>
+      <div class="kpi-sub">0% param desc · raw U-IDs/ts</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">50-Message Payload Token Anatomy (15,977 Est. Tokens Total)</div>
+    <div class="panel-sub">Slack Block Kit JSON duplicates message text and consumes nearly half the context budget.</div>
+    <div class="stacked-bar">
+      <div class="c4" style="width:47.74%" title="blocks: 7,627 tok (47.7%)"></div>
+      <div class="c1" style="width:13.28%" title="IDs & timestamps: 2,121 tok (13.3%)"></div>
+      <div class="c2" style="width:12.69%" title="text (signal): 2,027 tok (12.7%)"></div>
+      <div class="c3" style="width:9.08%" title="permalink: 1,451 tok (9.1%)"></div>
+      <div class="c5" style="width:12.02%" title="files/attachments/reactions: 1,921 tok (12.0%)"></div>
+      <div class="c6" style="width:5.19%" title="envelope + JSON keys: 830 tok (5.2%)"></div>
+    </div>
+    <div class="legend">
+      <span class="legend-item"><i class="dot c4"></i>Redundant <code>blocks</code> 47.7% (7,627)</span>
+      <span class="legend-item"><i class="dot c1"></i>IDs/ts 13.3% (2,121)</span>
+      <span class="legend-item"><i class="dot c2"></i>Message <code>text</code> 12.7% (2,027)</span>
+      <span class="legend-item"><i class="dot c3"></i>Permalinks 9.1% (1,451)</span>
+      <span class="legend-item"><i class="dot c5"></i>Files/Att/React 12.0% (1,921)</span>
+      <span class="legend-item"><i class="dot c6"></i>Envelope/Struct 5.2% (830)</span>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-title">ContactScan Scaling: Projected E2E Time (s)</div>
+      <div class="panel-sub">200ms Slack RTT + 1.5s/turn across 10 → 100 DMs</div>
+      <svg class="svg-wrap" viewBox="0 0 320 185" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="var(--border, #cbd5e1)" stroke-width="1" stroke-dasharray="3,3">
+          <line x1="36" y1="20" x2="305" y2="20" />
+          <line x1="36" y1="55" x2="305" y2="55" />
+          <line x1="36" y1="90" x2="305" y2="90" />
+          <line x1="36" y1="125" x2="305" y2="125" />
+        </g>
+        <line x1="36" y1="155" x2="305" y2="155" stroke="var(--muted-foreground, #64748b)" stroke-width="1" />
+        <g fill="var(--muted-foreground, #64748b)" font-size="9.5" font-family="var(--font-mono, monospace)">
+          <text x="31" y="23" text-anchor="end">90s</text>
+          <text x="31" y="58" text-anchor="end">67s</text>
+          <text x="31" y="93" text-anchor="end">45s</text>
+          <text x="31" y="128" text-anchor="end">22s</text>
+          <text x="31" y="158" text-anchor="end">0s</text>
+          <text x="52" y="170" text-anchor="middle">10</text>
+          <text x="130" y="170" text-anchor="middle">25</text>
+          <text x="208" y="170" text-anchor="middle">50</text>
+          <text x="292" y="170" text-anchor="middle">100 DMs</text>
+        </g>
+        <!-- list_recent fallback: 9.13, 21.97, 43.95, 86.25 -> y = 155 - val*(135/90) -->
+        <polyline fill="none" stroke="var(--chart-4, #ef4444)" stroke-width="2.2"
+          points="52,141.3 130,122.0 208,89.1 292,25.6" />
+        <!-- list_recent cold w/ latest: 5.63, 12.08, 23.96, 47.75 -->
+        <polyline fill="none" stroke="var(--chart-3, #f59e0b)" stroke-width="2.2"
+          points="52,146.6 130,136.9 208,119.1 292,83.4" />
+        <!-- find_conversation cold: 5.62, 10.35, 20.49, 40.79 -->
+        <polyline fill="none" stroke="var(--chart-1, #2563eb)" stroke-width="2.2"
+          points="52,146.6 130,139.5 208,124.3 292,93.8" />
+        <!-- find_conversation warm: 1.71, 1.72, 1.73, 1.75 -->
+        <polyline fill="none" stroke="var(--chart-2, #10b981)" stroke-width="2.2"
+          points="52,152.4 130,152.4 208,152.4 292,152.4" />
+        <g font-size="9.5" font-weight="600" font-family="var(--font-mono, monospace)">
+          <circle cx="292" cy="25.6" r="3" fill="var(--chart-4, #ef4444)" />
+          <text x="286" y="19" text-anchor="end" fill="var(--chart-4, #ef4444)">Recent fallback: 86.3s</text>
+          <circle cx="292" cy="83.4" r="3" fill="var(--chart-3, #f59e0b)" />
+          <text x="286" y="77" text-anchor="end" fill="var(--chart-3, #f59e0b)">Recent latest: 47.8s</text>
+          <circle cx="292" cy="93.8" r="3" fill="var(--chart-1, #2563eb)" />
+          <text x="286" y="114" text-anchor="end" fill="var(--chart-1, #2563eb)">Find cold: 40.8s</text>
+          <circle cx="292" cy="152.4" r="3" fill="var(--chart-2, #10b981)" />
+          <text x="286" y="147" text-anchor="end" fill="var(--chart-2, #10b981)">Find warm: 1.75s</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Understandability Scorecard (50.4 / 100)</div>
+      <div class="panel-sub">Quantitative audit across 5 agent-ergonomics dimensions</div>
+      <div class="bar-list">
+        <div class="bar-row">
+          <div class="bar-head"><span>Completeness Transparency</span><span class="bar-val">92.0</span></div>
+          <div class="bar-track"><div class="bar-fill c2" style="width:92%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Error Actionability</span><span class="bar-val">50.0</span></div>
+          <div class="bar-track"><div class="bar-fill c3" style="width:50%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Signal-to-Noise Efficiency</span><span class="bar-val">43.3</span></div>
+          <div class="bar-track"><div class="bar-fill c3" style="width:43.3%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Schema &amp; Param Clarity</span><span class="bar-val">36.9</span></div>
+          <div class="bar-track"><div class="bar-fill c4" style="width:36.9%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Message Self-Containment</span><span class="bar-val">30.0</span></div>
+          <div class="bar-track"><div class="bar-fill c4" style="width:30%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">End-to-End Agent Workflows &amp; Internal Bottlenecks</div>
+    <div class="panel-sub">Exact tool turns, HTTP roundtrips, auth.test overhead, and accumulated context tokens</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Workflow</th>
+            <th class="num">Turns</th>
+            <th class="num">HTTP</th>
+            <th class="num">auth.test %</th>
+            <th class="num">Tokens</th>
+            <th class="num">Proj. E2E</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>WF1: DM lookup + history + thread (warm)</td>
+            <td class="num badge-ok">3</td>
+            <td class="num">5</td>
+            <td class="num">60.0%</td>
+            <td class="num">5,960</td>
+            <td class="num badge-ok">5.5s</td>
+          </tr>
+          <tr>
+            <td>WF1: DM lookup + history + thread (cold, 50 DMs)</td>
+            <td class="num">8</td>
+            <td class="num">61</td>
+            <td class="num">13.1%</td>
+            <td class="num">6,953</td>
+            <td class="num">24.3s</td>
+          </tr>
+          <tr>
+            <td>WF2: #engineering summary (50 msgs + 5 threads + 18 authors)</td>
+            <td class="num badge-warn">25</td>
+            <td class="num">50</td>
+            <td class="num badge-warn">50.0%</td>
+            <td class="num badge-warn">32,950</td>
+            <td class="num badge-warn">47.6s</td>
+          </tr>
+          <tr>
+            <td>WF3: Search 'deployment outage' + threads + channel/authors</td>
+            <td class="num">9</td>
+            <td class="num">18</td>
+            <td class="num badge-warn">50.0%</td>
+            <td class="num">8,899</td>
+            <td class="num">17.1s</td>
+          </tr>
+          <tr>
+            <td>WF4: Recent DMs (50 DMs, cold, 70% history fallback)</td>
+            <td class="num badge-warn">16</td>
+            <td class="num badge-warn">137</td>
+            <td class="num">11.7%</td>
+            <td class="num">10,575</td>
+            <td class="num badge-warn">51.6s</td>
+          </tr>
+          <tr>
+            <td>WF5: find_users('Alex') + resolve DMs (200 users)</td>
+            <td class="num">12</td>
+            <td class="num">27</td>
+            <td class="num">44.4%</td>
+            <td class="num">2,848</td>
+            <td class="num">23.4s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-title">emit_page() O(N²) Serialization Latency</div>
+      <div class="panel-sub">wire_size() called N+1 times per page (rich msgs)</div>
+      <div class="bar-list">
+        <div class="bar-row">
+          <div class="bar-head"><span>10 items (11 wire_size calls)</span><span class="bar-val">0.37 ms</span></div>
+          <div class="bar-track"><div class="bar-fill c2" style="width:2%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>25 items (26 wire_size calls)</span><span class="bar-val">1.85 ms</span></div>
+          <div class="bar-track"><div class="bar-fill c1" style="width:7.3%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>50 items (51 wire_size calls)</span><span class="bar-val">6.76 ms</span></div>
+          <div class="bar-track"><div class="bar-fill c3" style="width:26.5%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>100 items (101 wire_size calls)</span><span class="bar-val">25.46 ms</span></div>
+          <div class="bar-track"><div class="bar-fill c4" style="width:100%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Key Local Bottlenecks Found</div>
+      <div class="panel-sub">Microbenchmark multipliers vs optimal baseline</div>
+      <div class="bar-list">
+        <div class="bar-row">
+          <div class="bar-head"><span>SQLite 100 gets vs batch</span><span class="bar-val badge-warn">270.1x (48.9→0.18ms)</span></div>
+          <div class="bar-track"><div class="bar-fill c4" style="width:100%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Global _READ_LOCK (4×50ms)</span><span class="bar-val badge-warn">4.18x (209→50ms)</span></div>
+          <div class="bar-track"><div class="bar-fill c3" style="width:72%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>FastMCP import share</span><span class="bar-val">90.1% (197 / 219ms)</span></div>
+          <div class="bar-track"><div class="bar-fill c1" style="width:90.1%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>policy.validate() speed</span><span class="bar-val badge-ok">900.6k ops/s (1.1µs)</span></div>
+          <div class="bar-track"><div class="bar-fill c2" style="width:15%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
