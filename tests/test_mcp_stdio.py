@@ -63,7 +63,7 @@ ROUTES = {
     "auth.test": {"ok": True, "team_id": WS_ID, "user_id": "U000ME"},
     "users.list": {
         "ok": True,
-        "members": [{"id": "U001", "name": "alice", "real_name": "Alice Smith", "profile": {"display_name": "Alice", "email": "alice@acme.com"}}],
+        "members": [{"id": "U001", "name": "alice", "real_name": f"Alice {TOKEN}", "profile": {"display_name": "Alice", "email": "alice@acme.com"}}],
         "response_metadata": {"next_cursor": ""},
     },
     "users.info": {

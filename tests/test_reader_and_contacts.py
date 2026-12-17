@@ -316,6 +316,8 @@ class TestReaderOperations:
                     "response_metadata": {"next_cursor": ""},
                 },
             )
+            # Simulate users.list unavailable so ContactScan falls back to users.info and exercises budget resumption
+            mock.route("users.list", json_body={"ok": False, "error": "missing_scope"})
             mock.route(
                 "users.info",
                 side_effect=lambda p, _: {
@@ -325,18 +327,58 @@ class TestReaderOperations:
                     ),
                 },
             )
-            p1 = isolated_env.reader.find_conversation("Person U011")
+            p1 = isolated_env.reader.find_conversation("Person U011", max_requests=6)
             assert p1["complete"] is False
             assert p1["resolution"] == "incomplete"
             assert p1["warning"] == "REQUEST_BUDGET_EXCEEDED"
             assert p1["next_cursor"]
 
             p2 = isolated_env.reader.find_conversation(
-                "Person U011", cursor=p1["next_cursor"]
+                "Person U011", cursor=p1["next_cursor"], max_requests=20
             )
             assert p2["complete"] is True
             assert p2["resolution"] == "unique"
             assert p2["items"][0]["conversation_id"] == "D011"
+
+    def test_bulk_users_hydration_and_auth_ttl_cache(
+        self, isolated_env: TestEnvironment
+    ) -> None:
+        dms = [
+            {"id": f"D{i:03d}", "user": f"U{i:03d}", "is_im": True} for i in range(50)
+        ]
+        users = [make_user(f"U{i:03d}", f"user_{i}", f"Person {i}") for i in range(50)]
+        with MockSlackTransport() as mock:
+            mock.route("auth.test", json_body=auth_ok())
+            mock.route(
+                "conversations.list",
+                json_body={
+                    "ok": True,
+                    "channels": dms,
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": users,
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            res = isolated_env.reader.find_conversation("Person 49")
+            assert res["complete"] is True
+            assert res["items"][0]["conversation_id"] == "D049"
+            # 1 auth.test + 1 conversations.list + 1 users.list = ONLY 3 HTTP calls for 50 DMs!
+            assert mock.call_count("auth.test") == 1
+            assert mock.call_count("conversations.list") == 1
+            assert mock.call_count("users.list") == 1
+            assert mock.call_count("users.info") == 0
+
+            # Second call hits both auth TTL cache AND MetadataCache -> 0 HTTP calls!
+            res2 = isolated_env.reader.find_conversation("Person 12")
+            assert res2["complete"] is True
+            assert res2["items"][0]["conversation_id"] == "D012"
+            assert len(mock.calls) == 3
 
     def test_pause_blocks_reader(self, isolated_env: TestEnvironment) -> None:
         (isolated_env.config_dir / "paused").touch()
