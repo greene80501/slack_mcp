@@ -191,7 +191,7 @@ class ContactScan:
 
             new_profiles: dict[str, dict[str, Any]] = {}
             budget_err: ReaderError | None = None
-            with ThreadPoolExecutor(max_workers=6) as pool:
+            with ThreadPoolExecutor(max_workers=8) as pool:
                 i = 0
                 while i < len(needed_uids):
                     self.budget.check_active()
@@ -199,7 +199,7 @@ class ContactScan:
                     if rem <= 0:
                         budget_err = ReaderError("REQUEST_BUDGET_EXCEEDED")
                         break
-                    wave = needed_uids[i : i + min(6, rem)]
+                    wave = needed_uids[i : i + min(8, rem)]
                     i += len(wave)
                     futs = [pool.submit(_fetch_one, uid) for uid in wave]
                     for fut in as_completed(futs):
@@ -268,7 +268,7 @@ class ContactScan:
 
             new_act: dict[str, dict[str, Any]] = {}
             budget_err: ReaderError | None = None
-            with ThreadPoolExecutor(max_workers=6) as pool:
+            with ThreadPoolExecutor(max_workers=8) as pool:
                 i = 0
                 while i < len(missing_cids):
                     self.budget.check_active()
@@ -276,7 +276,7 @@ class ContactScan:
                     if rem <= 0:
                         budget_err = ReaderError("REQUEST_BUDGET_EXCEEDED")
                         break
-                    wave = missing_cids[i : i + min(6, rem)]
+                    wave = missing_cids[i : i + min(8, rem)]
                     i += len(wave)
                     futs = [pool.submit(_fetch_latest, cid) for cid in wave]
                     for fut in as_completed(futs):
@@ -373,13 +373,14 @@ def retrieve(
     )
     reader._pages.ensure_capacity()
     cred = reader._credential(selected)
-    # Explicit bounded scans get a 50-request budget (safe, concurrent, finishes 50+ DMs in 1-2 turns)
+    # Explicit bounded scans get a 200-request budget (8 concurrent workers, bounded by 60s deadline)
+    # so Enterprise Grid workspaces with ~100 DMs finish in 1 single tool turn.
     budget = reader._budget(
         selected,
         max_requests=(
             max_requests
             if max_requests is not None
-            else (50 if mode == "recent" else 15)
+            else (200 if mode == "recent" else 120)
         ),
     )
     budget.check_active()
