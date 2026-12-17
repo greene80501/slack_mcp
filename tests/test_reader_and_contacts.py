@@ -89,6 +89,18 @@ class TestReaderOperations:
         with MockSlackTransport() as mock:
             mock.route("auth.test", json_body=auth_ok())
             mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                        )
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -107,6 +119,7 @@ class TestReaderOperations:
             ch = isolated_env.reader.list_channels(types="public_channel,im")
             assert ch["complete"] is True
             assert len(ch["items"]) == 2
+            assert ch["items"][1]["person_name"] == "Alice Smith"
 
             resolved = isolated_env.reader.resolve_existing_conversations("U000ALICE")
             assert [c["id"] for c in resolved["items"]] == ["D001ALICE"]
@@ -150,6 +163,8 @@ class TestReaderOperations:
             hist1 = isolated_env.reader.get_channel_history("C001ENG", limit=1)
             assert hist1["complete"] is False
             assert hist1["items"][0]["text"] == "newer"
+            assert hist1["items"][0]["author"] == "Alice Smith"
+            assert hist1["items"][0]["iso"].endswith("Z")
             assert hist1["items"][0]["permalink"].endswith(
                 "/archives/C001ENG/p1700000200000100"
             )
@@ -234,6 +249,18 @@ class TestReaderOperations:
         with MockSlackTransport() as mock:
             mock.route("auth.test", json_body=auth_ok())
             mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                        )
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -309,6 +336,18 @@ class TestReaderOperations:
         with MockSlackTransport() as mock:
             mock.route("auth.test", json_body=auth_ok())
             mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                        )
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -350,6 +389,18 @@ class TestReaderOperations:
         with MockSlackTransport() as mock:
             mock.route("auth.test", json_body=auth_ok())
             mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                        )
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -379,6 +430,115 @@ class TestReaderOperations:
             assert res2["complete"] is True
             assert res2["items"][0]["conversation_id"] == "D012"
             assert len(mock.calls) == 3
+
+    def test_enrichment_compact_format_natural_targets_and_threads(
+        self, isolated_env: TestEnvironment
+    ) -> None:
+        with MockSlackTransport() as mock:
+            mock.route("auth.test", json_body=auth_ok())
+            mock.route(
+                "users.list",
+                json_body={
+                    "ok": True,
+                    "members": [
+                        make_user(
+                            "U001", "alice", "Alice Smith", email="alice@acme.com"
+                        ),
+                        make_user("U002", "bob", "Bob Jones", email="bob@acme.com"),
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
+                "conversations.list",
+                json_body={
+                    "ok": True,
+                    "channels": [
+                        {"id": "C001ENG", "name": "engineering", "num_members": 42},
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+            mock.route(
+                "conversations.history",
+                json_body={
+                    "ok": True,
+                    "messages": [
+                        make_message(
+                            "1765900000.000100",
+                            "Hey <@U002>, check the deploy!",
+                            user="U001",
+                            thread_ts="1765900000.000100",
+                            reply_count=1,
+                            blocks=[{"type": "rich_text", "elements": []}],
+                        ),
+                        make_message(
+                            "1765899900.000100",
+                            "",
+                            user="U002",
+                            blocks=[
+                                {
+                                    "type": "section",
+                                    "text": {
+                                        "type": "mrkdwn",
+                                        "text": "Alert card fallback",
+                                    },
+                                }
+                            ],
+                        ),
+                    ],
+                    "has_more": False,
+                },
+            )
+            mock.route(
+                "conversations.replies",
+                json_body={
+                    "ok": True,
+                    "messages": [
+                        make_message(
+                            "1765900000.000100",
+                            "Hey <@U002>, check the deploy!",
+                            user="U001",
+                            thread_ts="1765900000.000100",
+                        ),
+                        make_message(
+                            "1765900060.000100",
+                            "On it <@U001>!",
+                            user="U002",
+                            thread_ts="1765900000.000100",
+                        ),
+                    ],
+                    "response_metadata": {"next_cursor": ""},
+                },
+            )
+
+            # Natural '#engineering' + relative '7d' + include_threads=True + compact format!
+            transcript = isolated_env.reader.get_channel_history(
+                "#engineering",
+                oldest="7d",
+                include_threads=True,
+                output_format="compact",
+            )
+            assert isinstance(transcript, str)
+            assert "#engineering (C001ENG)" in transcript
+            assert "Alice Smith" in transcript
+            assert "@Bob Jones" in transcript
+            assert "On it @Alice Smith!" in transcript
+            assert "Alert card fallback" in transcript
+            assert "2025-12-16T" in transcript
+            assert '"blocks"' not in transcript
+
+            # JSON format strips blocks by default and includes author/iso/replies
+            json_page = isolated_env.reader.get_channel_history(
+                "#engineering",
+                include_threads=True,
+                output_format="json",
+            )
+            assert "blocks" not in json_page["items"][0]
+            assert json_page["items"][0]["author"] == "Alice Smith"
+            assert json_page["items"][0]["text"] == "Hey @Bob Jones, check the deploy!"
+            assert json_page["items"][0]["replies"][0]["author"] == "Bob Jones"
+            assert json_page["items"][1]["text"] == "Alert card fallback"
 
     def test_pause_blocks_reader(self, isolated_env: TestEnvironment) -> None:
         (isolated_env.config_dir / "paused").touch()

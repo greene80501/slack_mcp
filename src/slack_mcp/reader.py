@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 import hashlib
 import re
 import threading
@@ -13,6 +15,14 @@ from slack_mcp.auth import WorkspaceCredential, verify_identity
 from slack_mcp.client import SlackClient
 from slack_mcp.config import Config, WorkspaceSelection, load_config, select_workspace
 from slack_mcp.credential_store import CredentialStore
+from slack_mcp.formatting import (
+    extract_block_text,
+    format_channels_compact,
+    format_messages_compact,
+    format_people_compact,
+    resolve_mentions,
+    ts_to_iso,
+)
 from slack_mcp.metadata import MetadataCache
 from slack_mcp.pages import ContinuationStore, compact, emit_page
 from slack_mcp.policy import ReaderError, RequestBudget, validate
@@ -23,6 +33,45 @@ HOT_READ_TTL_SECONDS = 30.0
 _AUTH_ERRORS = frozenset(
     {"invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"}
 )
+_MENTION_ID_RE = re.compile(r"<@([UW][A-Z0-9]{1,32})(?:\|[^>]+)?>")
+_RELATIVE_TIME_RE = re.compile(r"^(\d+)([mhdw])$", re.IGNORECASE)
+_SLACK_TS_RE = re.compile(r"^[0-9]{1,20}(?:\.[0-9]{1,6})?$")
+_CHANNEL_ID_RE = re.compile(r"^[CDG][A-Z0-9]{1,32}$")
+_USER_ID_RE = re.compile(r"^[UW][A-Z0-9]{1,32}$")
+
+
+def parse_time_bound(value: str, field: str = "oldest") -> str:
+    """Accept Slack Unix ts, ISO-8601 date/datetime, or relative duration ('24h', '7d', '2w')."""
+    if not value:
+        return ""
+    s = value.strip()
+    if _SLACK_TS_RE.fullmatch(s):
+        return s
+    m = _RELATIVE_TIME_RE.fullmatch(s)
+    if m:
+        amount = int(m.group(1))
+        unit = m.group(2).lower()
+        delta = {
+            "m": timedelta(minutes=amount),
+            "h": timedelta(hours=amount),
+            "d": timedelta(days=amount),
+            "w": timedelta(weeks=amount),
+        }[unit]
+        dt = datetime.now(timezone.utc) - delta
+        return f"{dt.timestamp():.6f}"
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return f"{dt.timestamp():.6f}"
+    except ValueError:
+        raise ReaderError(
+            "INVALID_ARGUMENT",
+            field=field,
+            detail=f"Unrecognized time bound '{value}'.",
+            hint="Use a Slack ts ('1765900000.000100'), ISO-8601 date ('2026-12-01'), or relative duration ('24h', '7d', '2w').",
+        ) from None
 
 
 def _limit(value):
@@ -31,6 +80,7 @@ def _limit(value):
             "INVALID_ARGUMENT",
             field="limit",
             detail="limit must be an integer between 1 and 100.",
+            hint="Pass an integer from 1 to 100.",
         )
 
 
@@ -49,21 +99,32 @@ def _redact(value, secrets):
 
 def _user(value):
     profile = value.get("profile") or {}
-    return {
-        k: v
-        for k, v in {
-            "id": value.get("id", ""),
-            "name": value.get("name", ""),
-            "real_name": value.get("real_name", ""),
-            "display_name": profile.get("display_name", ""),
-            "email": profile.get("email"),
-            "title": profile.get("title"),
-            "tz": value.get("tz", ""),
-            "is_bot": value.get("is_bot", False),
-            "deleted": value.get("deleted", False),
-        }.items()
-        if v is not None
+    raw = {
+        "id": value.get("id", ""),
+        "name": value.get("name", ""),
+        "real_name": value.get("real_name", ""),
+        "display_name": profile.get("display_name", ""),
+        "email": profile.get("email"),
+        "title": profile.get("title"),
+        "tz": value.get("tz", ""),
+        "is_bot": value.get("is_bot", False),
+        "deleted": value.get("deleted", False),
     }
+    return {k: v for k, v in raw.items() if v is not None}
+
+
+def _compact_user(user: dict[str, Any]) -> dict[str, Any]:
+    """Omit empty/false default fields to save tokens without losing information."""
+    out: dict[str, Any] = {"id": user.get("id", "")}
+    for k in ("name", "real_name", "display_name", "email", "title", "tz"):
+        val = user.get(k)
+        if val:
+            out[k] = val
+    if user.get("is_bot"):
+        out["is_bot"] = True
+    if user.get("deleted"):
+        out["deleted"] = True
+    return out
 
 
 def _conversation(value):
@@ -82,7 +143,33 @@ def _conversation(value):
     }
 
 
-def _message(value, ws: WorkspaceCredential, channel: str | None):
+def _compact_conversation(conv: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": conv.get("id", "")}
+    if conv.get("name"):
+        out["name"] = conv["name"]
+    if conv.get("user"):
+        out["user"] = conv["user"]
+    if conv.get("person_name"):
+        out["person_name"] = conv["person_name"]
+    for flag in ("is_im", "is_mpim", "is_private", "is_archived"):
+        if conv.get(flag):
+            out[flag] = True
+    if conv.get("num_members"):
+        out["num_members"] = conv["num_members"]
+    if conv.get("topic"):
+        out["topic"] = conv["topic"]
+    if conv.get("purpose"):
+        out["purpose"] = conv["purpose"]
+    return out
+
+
+def _message(
+    value,
+    ws: WorkspaceCredential,
+    channel: str | None,
+    *,
+    include_blocks: bool = False,
+):
     channel_info = value.get("channel", {})
     actual = channel_info.get("id") if isinstance(channel_info, dict) else channel_info
     if channel and actual and actual != channel:
@@ -96,7 +183,7 @@ def _message(value, ws: WorkspaceCredential, channel: str | None):
     ):
         raise ReaderError("CONVERSATION_SCOPE_UNVERIFIED")
     stamp = ts.split(".")[0] + (ts.split(".")[1] if "." in ts else "").ljust(6, "0")
-    result = {
+    result: dict[str, Any] = {
         k: value[k]
         for k in (
             "user",
@@ -109,12 +196,19 @@ def _message(value, ws: WorkspaceCredential, channel: str | None):
         )
         if k in value
     }
+    # If text is empty but Slack put text in blocks (e.g., alert cards), extract plain text cleanly
+    if not str(result.get("text", "")).strip() and value.get("blocks"):
+        extracted = extract_block_text(value["blocks"])
+        if extracted:
+            result["text"] = extracted
     result.update(
         ts=ts,
+        iso=ts_to_iso(ts),
         channel_id=selected,
         permalink=ws.url.rstrip("/") + "/archives/" + selected + "/p" + stamp,
     )
-    if value.get("blocks"):
+    # Strip redundant Block Kit JSON by default (~48% token reduction!) unless explicitly requested
+    if include_blocks and value.get("blocks"):
         result["blocks"] = value["blocks"]
     if value.get("attachments"):
         result["attachments"] = [
@@ -137,6 +231,15 @@ def _message(value, ws: WorkspaceCredential, channel: str | None):
     return result
 
 
+def _display_name(profile: dict[str, Any]) -> str:
+    return (
+        profile.get("real_name")
+        or profile.get("display_name")
+        or profile.get("name")
+        or profile.get("id", "")
+    )
+
+
 class ReaderService:
     def __init__(
         self,
@@ -154,7 +257,7 @@ class ReaderService:
         self._metadata_cache: MetadataCache | None = None
         self._clients: dict[tuple[str, str], SlackClient] = {}
         self._creds: dict[tuple[str, str], WorkspaceCredential] = {}
-        self._hot_reads: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+        self._hot_reads: OrderedDict[str, tuple[float, Any]] = OrderedDict()
         self._lock = threading.RLock()
         self._identity_ttl = identity_ttl
         self._hot_read_ttl = hot_read_ttl
@@ -182,7 +285,6 @@ class ReaderService:
             existing = self._clients.get(key)
             if existing is not None:
                 return existing
-            # Close any stale client for the same workspace with an old credential_ref
             for old_key in [
                 k for k in self._clients if k[0] == selected.workspace_id and k != key
             ]:
@@ -223,7 +325,7 @@ class ReaderService:
                 self._verified_at.pop(key, None)
                 self._verified.pop(selected.workspace_id, None)
 
-    def _hot_get(self, key: str) -> dict[str, Any] | None:
+    def _hot_get(self, key: str) -> Any:
         if self._hot_read_ttl <= 0:
             return None
         now = time.monotonic()
@@ -237,7 +339,7 @@ class ReaderService:
             self._hot_reads.move_to_end(key)
             return entry[1]
 
-    def _hot_put(self, key: str, value: dict[str, Any]) -> None:
+    def _hot_put(self, key: str, value: Any) -> None:
         if self._hot_read_ttl <= 0:
             return
         with self._lock:
@@ -245,6 +347,262 @@ class ReaderService:
             self._hot_reads.move_to_end(key)
             while len(self._hot_reads) > 64:
                 self._hot_reads.popitem(last=False)
+
+    # --- Directory caching & enrichment helpers ---
+
+    def _resolve_user_names(
+        self,
+        uids: set[str],
+        client: SlackClient,
+        cred: WorkspaceCredential,
+        cache_scope: str,
+        budget: RequestBudget,
+    ) -> dict[str, str]:
+        if not uids:
+            return {}
+        cache = self._cache()
+        found = cache.get_many(cache_scope, "profile", list(uids), budget=budget)
+        missing = [u for u in uids if u not in found]
+        if (
+            missing
+            and budget.remaining_requests >= 2
+            and not cache.get(cache_scope, "users_dir", "complete", budget=budget)
+        ):
+            # One single users.list(limit=200) hydrates up to 200 authors at once!
+            try:
+                resp = _redact(
+                    client.request("users.list", {"limit": 200}, budget),
+                    (cred.token, cred.d_cookie),
+                )
+                members = resp.get("members")
+                if isinstance(members, list):
+                    batch: dict[str, dict[str, Any]] = {}
+                    for m in members:
+                        if isinstance(m, dict) and isinstance(m.get("id"), str):
+                            uid = m["id"]
+                            if _USER_ID_RE.fullmatch(uid):
+                                prof = _user(m)
+                                batch[uid] = prof
+                                if uid in uids:
+                                    found[uid] = prof
+                    if batch:
+                        cache.put_many(cache_scope, "profile", batch, budget=budget)
+                    nxt = (resp.get("response_metadata") or {}).get("next_cursor") or ""
+                    if not nxt:
+                        cache.put(
+                            cache_scope,
+                            "users_dir",
+                            "complete",
+                            {"complete": True, "count": len(batch)},
+                            budget=budget,
+                        )
+            except ReaderError:
+                pass  # Non-fatal enrichment: degrade gracefully to raw IDs if budget/scope blocks
+        return {uid: _display_name(prof) for uid, prof in found.items()}
+
+    def _get_channel_name_map(
+        self,
+        client: SlackClient,
+        cred: WorkspaceCredential,
+        cache_scope: str,
+        budget: RequestBudget,
+    ) -> dict[str, str]:
+        cache = self._cache()
+        cached = cache.get(
+            cache_scope, "channels", "public_channel,private_channel", budget=budget
+        )
+        if cached is None and budget.remaining_requests >= 2:
+            try:
+                resp = _redact(
+                    client.request(
+                        "conversations.list",
+                        {"types": "public_channel,private_channel", "limit": 100},
+                        budget,
+                    ),
+                    (cred.token, cred.d_cookie),
+                )
+                raw = resp.get("channels", [])
+                if isinstance(raw, list):
+                    cached = [_conversation(c) for c in raw if isinstance(c, dict)]
+                    nxt = (resp.get("response_metadata") or {}).get("next_cursor") or ""
+                    if not nxt:
+                        cache.put(
+                            cache_scope,
+                            "channels",
+                            "public_channel,private_channel",
+                            cached,
+                            budget=budget,
+                        )
+            except ReaderError:
+                cached = []
+        return {
+            c["id"]: c["name"] for c in (cached or []) if c.get("id") and c.get("name")
+        }
+
+    def _enrich_messages(
+        self,
+        items: list[dict[str, Any]],
+        client: SlackClient,
+        cred: WorkspaceCredential,
+        cache_scope: str,
+        budget: RequestBudget,
+        *,
+        include_channel_names: bool = False,
+    ) -> None:
+        if not items:
+            return
+        uids: set[str] = set()
+        for m in items:
+            if isinstance(m.get("user"), str) and _USER_ID_RE.fullmatch(m["user"]):
+                uids.add(m["user"])
+            for mid in _MENTION_ID_RE.findall(str(m.get("text", ""))):
+                uids.add(mid)
+            for rep in m.get("replies", ()):
+                if isinstance(rep.get("user"), str) and _USER_ID_RE.fullmatch(
+                    rep["user"]
+                ):
+                    uids.add(rep["user"])
+                for mid in _MENTION_ID_RE.findall(str(rep.get("text", ""))):
+                    uids.add(mid)
+
+        names = self._resolve_user_names(uids, client, cred, cache_scope, budget)
+        ch_names = (
+            self._get_channel_name_map(client, cred, cache_scope, budget)
+            if include_channel_names
+            else {}
+        )
+
+        def _apply(msg: dict[str, Any]) -> None:
+            uid = msg.get("user")
+            if uid and uid in names:
+                msg["author"] = names[uid]
+            if msg.get("text") and names:
+                msg["text"] = resolve_mentions(msg["text"], names)
+            if include_channel_names:
+                cid = msg.get("channel_id")
+                if cid and cid in ch_names:
+                    msg["channel_name"] = ch_names[cid]
+            for rep in msg.get("replies", ()):
+                _apply(rep)
+
+        for m in items:
+            _apply(m)
+
+    def _resolve_target_channel(
+        self, target: str, workspace: str
+    ) -> tuple[str, str | None]:
+        """Resolve a channel ID, '#channel-name', '@person', or user ID to (channel_id, channel_name)."""
+        s = target.strip()
+        if not s:
+            raise ReaderError(
+                "INVALID_ARGUMENT",
+                field="channel",
+                detail="Channel/conversation target cannot be empty.",
+                hint="Pass a channel ID (C.../D.../G...), #channel-name, or @person.",
+            )
+        if _CHANNEL_ID_RE.fullmatch(s):
+            return s, None
+        # @person or U... -> resolve existing individual DM via cached ContactScan!
+        if s.startswith("@") or _USER_ID_RE.fullmatch(s):
+            person_q = s[1:].strip() if s.startswith("@") else s
+            res = self.find_conversation(person_q, workspace=workspace, limit=5)
+            items = res.get("items", [])
+            if not items:
+                raise ReaderError(
+                    "CONVERSATION_NOT_FOUND",
+                    field="channel",
+                    detail=f"No existing individual DM found for '{s}'.",
+                    hint="Use slack_people to search directory users and verify an existing DM exists.",
+                )
+            if len(items) > 1:
+                candidates = ", ".join(
+                    f"{_display_name(i['person'])} ({i['conversation_id']})"
+                    for i in items[:5]
+                )
+                raise ReaderError(
+                    "CONVERSATION_AMBIGUOUS",
+                    field="channel",
+                    detail=f"Multiple DMs match '{s}': {candidates}.",
+                    hint="Pass the exact conversation_id (D...) or user ID (U...).",
+                )
+            person = items[0]["person"]
+            return items[0]["conversation_id"], f"DM:{_display_name(person)}"
+
+        # Channel name (with or without leading '#')
+        cname = s[1:].strip().lower() if s.startswith("#") else s.lower()
+        ch_page = self.list_channels(
+            workspace=workspace, types="public_channel,private_channel", limit=100
+        )
+        matches = [
+            c
+            for c in ch_page.get("items", [])
+            if str(c.get("name", "")).lower() == cname
+        ]
+        if len(matches) == 1:
+            return matches[0]["id"], matches[0]["name"]
+        if len(matches) > 1:
+            raise ReaderError(
+                "CONVERSATION_AMBIGUOUS",
+                field="channel",
+                detail=f"Multiple channels named '#{cname}'.",
+                hint="Pass the exact channel_id (C.../G...).",
+            )
+        raise ReaderError(
+            "CONVERSATION_NOT_FOUND",
+            field="channel",
+            detail=f"No accessible channel named '#{cname}'.",
+            hint="Use slack_channels to list accessible channels or pass an exact channel_id.",
+        )
+
+    def _hydrate_inline_threads(
+        self,
+        items: list[dict[str, Any]],
+        client: SlackClient,
+        cred: WorkspaceCredential,
+        budget: RequestBudget,
+        *,
+        max_threads: int = 5,
+        include_blocks: bool = False,
+    ) -> None:
+        """Concurrently fetch replies for top threaded messages in a history/search page."""
+        targets = [
+            m
+            for m in items
+            if m.get("reply_count", 0) > 0 and m.get("channel_id") and m.get("ts")
+        ][:max_threads]
+        if not targets:
+            return
+
+        def _fetch_thread(
+            msg: dict[str, Any],
+        ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+            resp = _redact(
+                client.request(
+                    "conversations.replies",
+                    {"channel": msg["channel_id"], "ts": msg["ts"], "limit": 50},
+                    budget,
+                ),
+                (cred.token, cred.d_cookie),
+            )
+            raw_replies = resp.get("messages", [])
+            replies = [
+                _message(r, cred, msg["channel_id"], include_blocks=include_blocks)
+                for r in raw_replies
+                if isinstance(r, dict) and r.get("ts") != msg["ts"]
+            ]
+            return msg, replies
+
+        with ThreadPoolExecutor(max_workers=min(6, len(targets))) as pool:
+            futs = [pool.submit(_fetch_thread, m) for m in targets]
+            for fut in as_completed(futs):
+                try:
+                    msg, replies = fut.result()
+                    if replies:
+                        msg["replies"] = replies
+                except ReaderError:
+                    pass
+
+    # --- Public service methods ---
 
     def find_conversation(
         self, person_query, workspace="", limit=20, cursor="", max_requests=None
@@ -345,13 +703,15 @@ class ReaderService:
         scope_hash = self._cache_scope(selected, identity)
         cache = self._cache()
 
-        # Check L1/L2 cache for user profile lookups before hitting Slack!
         if method == "users.info":
             cached_prof = cache.get(
                 scope_hash, "profile", params["user"], budget=budget
             )
             if cached_prof is not None:
-                return {"workspace_id": cred.workspace_id, "user": cached_prof}
+                return {
+                    "workspace_id": cred.workspace_id,
+                    "user": _compact_user(cached_prof),
+                }
 
         try:
             data = client.request(method, params, budget)
@@ -371,6 +731,9 @@ class ReaderService:
         projected = _redact(project(source), (cred.token, cred.d_cookie))
         if method == "users.info":
             cache.put(scope_hash, "profile", params["user"], projected, budget=budget)
+            projected = _compact_user(projected)
+        else:
+            projected = _compact_conversation(projected)
         return {
             "workspace_id": cred.workspace_id,
             ("conversation" if field == "channel" else "user"): projected,
@@ -380,9 +743,10 @@ class ReaderService:
         return self._single("users.info", {"user": user_id}, workspace, "user", _user)
 
     def get_channel_info(self, channel_id, workspace=""):
+        resolved_id, _ = self._resolve_target_channel(channel_id, workspace)
         return self._single(
             "conversations.info",
-            {"channel": channel_id},
+            {"channel": resolved_id},
             workspace,
             "channel",
             _conversation,
@@ -398,6 +762,12 @@ class ReaderService:
         kind,
         filter_query=None,
         dm_user=None,
+        *,
+        include_blocks: bool = False,
+        include_threads: bool = False,
+        max_threads: int = 5,
+        enrich: bool = True,
+        channel_name_hint: str | None = None,
     ):
         _limit(limit)
         if not isinstance(cursor, str) or len(cursor) > 128:
@@ -420,7 +790,12 @@ class ReaderService:
         if dm_user is not None:
             scope.update(user_id=dm_user, conversation_type="individual_dm")
         scope_key = compact(
-            {"request": scope, "credential_generation": selected.credential_ref}
+            {
+                "request": scope,
+                "credential_generation": selected.credential_ref,
+                "include_blocks": include_blocks,
+                "include_threads": include_threads,
+            }
         )
         state = (
             self._pages.consume(cursor, scope_key)
@@ -429,7 +804,7 @@ class ReaderService:
         )
         self._pages.ensure_capacity()
         cred = self._credential(selected)
-        budget = self._budget(selected)
+        budget = self._budget(selected, max_requests=20 if include_threads else 10)
         client = self._get_client(selected, cred)
         identity = self._verify_cached(client, selected, cred, budget)
         if (
@@ -442,14 +817,13 @@ class ReaderService:
         cache_scope = self._cache_scope(selected, identity)
         cache = self._cache()
 
-        # Fast-path L1/L2 cache hit for fresh (non-cursor) calls
         if not cursor:
             if method == "conversations.list" and dm_user is None:
                 cached_ch = cache.get(
                     cache_scope, "channels", params.get("types", ""), budget=budget
                 )
                 if cached_ch is not None:
-                    state.pending = list(cached_ch)
+                    state.pending = [_compact_conversation(c) for c in cached_ch]
                     state.done = True
             elif method == "users.list" and filter_query is not None:
                 if cache.get(cache_scope, "users_dir", "complete", budget=budget):
@@ -458,7 +832,7 @@ class ReaderService:
                     )
                     target = filter_query.casefold()
                     state.pending = [
-                        u
+                        _compact_user(u)
                         for u in all_users.values()
                         if any(
                             target in str(u.get(k, "")).casefold()
@@ -549,13 +923,13 @@ class ReaderService:
             user_cache_batch: dict[str, dict[str, Any]] = {}
             for value in raw:
                 if kind == "users":
-                    item = _redact(_user(value), (cred.token, cred.d_cookie))
-                    if item.get("id"):
-                        user_cache_batch[item["id"]] = item
+                    full_u = _redact(_user(value), (cred.token, cred.d_cookie))
+                    if full_u.get("id"):
+                        user_cache_batch[full_u["id"]] = full_u
                     if filter_query is not None:
                         target = filter_query.casefold()
                         if not any(
-                            target in str(item.get(k, "")).casefold()
+                            target in str(full_u.get(k, "")).casefold()
                             for k in (
                                 "id",
                                 "name",
@@ -565,26 +939,37 @@ class ReaderService:
                             )
                         ):
                             continue
+                    item = _compact_user(full_u)
                 elif kind == "conversations":
-                    item = _redact(_conversation(value), (cred.token, cred.d_cookie))
+                    full_c = _redact(_conversation(value), (cred.token, cred.d_cookie))
                     if dm_user is not None and (
-                        item["is_im"] is not True or item["user"] != dm_user
+                        full_c["is_im"] is not True or full_c["user"] != dm_user
                     ):
                         continue
+                    if (
+                        method == "conversations.list"
+                        and dm_user is None
+                        and not cursor
+                    ):
+                        collected_all_for_cache.append(full_c)
+                    item = _compact_conversation(full_c)
                 else:
                     if method == "conversations.replies" and value.get(
                         "thread_ts"
                     ) not in (None, params["ts"]):
                         raise ReaderError("THREAD_SCOPE_UNVERIFIED")
                     item = _redact(
-                        _message(value, cred, params.get("channel")),
+                        _message(
+                            value,
+                            cred,
+                            params.get("channel"),
+                            include_blocks=include_blocks,
+                        ),
                         (cred.token, cred.d_cookie),
                     )
                 items.append(item)
             if user_cache_batch:
                 cache.put_many(cache_scope, "profile", user_cache_batch, budget=budget)
-            if method == "conversations.list" and dm_user is None and not cursor:
-                collected_all_for_cache.extend(items)
             state.pending.extend(items)
             state.seen.append(previous)
             if next_params and compact(next_params) in state.seen:
@@ -614,6 +999,44 @@ class ReaderService:
                     budget=budget,
                 )
 
+        # Enrich the page slice we're about to emit (threads + inline names + channel names)
+        page_slice = state.pending[:limit]
+        if kind == "messages":
+            if include_threads and method in (
+                "conversations.history",
+                "search.messages",
+            ):
+                self._hydrate_inline_threads(
+                    page_slice,
+                    client,
+                    cred,
+                    budget,
+                    max_threads=max_threads,
+                    include_blocks=include_blocks,
+                )
+            if enrich:
+                self._enrich_messages(
+                    page_slice,
+                    client,
+                    cred,
+                    cache_scope,
+                    budget,
+                    include_channel_names=(method == "search.messages"),
+                )
+        elif kind == "conversations" and enrich:
+            dm_uids = {
+                c["user"]
+                for c in page_slice
+                if c.get("is_im") and isinstance(c.get("user"), str)
+            }
+            if dm_uids:
+                names = self._resolve_user_names(
+                    dm_uids, client, cred, cache_scope, budget
+                )
+                for c in page_slice:
+                    if c.get("is_im") and c.get("user") in names:
+                        c["person_name"] = names[c["user"]]
+
         order = (
             "relevance"
             if params.get("sort") == "score"
@@ -631,7 +1054,13 @@ class ReaderService:
                 )
             )
         )
-        metadata = {"workspace_id": cred.workspace_id, "scope": scope, "order": order}
+        metadata: dict[str, Any] = {
+            "workspace_id": cred.workspace_id,
+            "scope": scope,
+            "order": order,
+        }
+        if channel_name_hint:
+            metadata["channel_name"] = channel_name_hint
         if warning:
             metadata["warning"] = warning
         page = emit_page(self._pages, state, limit, MAX_RESPONSE, metadata)
@@ -652,9 +1081,14 @@ class ReaderService:
         )
 
     def list_channels(
-        self, workspace="", types="public_channel,private_channel", limit=50, cursor=""
+        self,
+        workspace="",
+        types="public_channel,private_channel",
+        limit=50,
+        cursor="",
+        query="",
     ):
-        return self._collect(
+        page = self._collect(
             "conversations.list",
             {"types": types},
             workspace,
@@ -662,6 +1096,16 @@ class ReaderService:
             cursor,
             "conversations",
         )
+        if query:
+            q = query.strip().casefold()
+            page["items"] = [
+                c
+                for c in page["items"]
+                if q in str(c.get("name", "")).casefold()
+                or q in str(c.get("person_name", "")).casefold()
+                or q in str(c.get("topic", "")).casefold()
+            ]
+        return page
 
     def resolve_existing_conversations(
         self, user_id, workspace="", limit=50, cursor=""
@@ -677,35 +1121,147 @@ class ReaderService:
         )
 
     def get_channel_history(
-        self, channel_id, workspace="", limit=50, oldest="", latest="", cursor=""
+        self,
+        channel_id,
+        workspace="",
+        limit=50,
+        oldest="",
+        latest="",
+        cursor="",
+        *,
+        include_blocks: bool = False,
+        include_threads: bool = False,
+        output_format: str = "json",
     ):
-        params = {"channel": channel_id, "inclusive": False}
+        resolved_id, ch_name = self._resolve_target_channel(channel_id, workspace)
+        params: dict[str, Any] = {"channel": resolved_id, "inclusive": False}
         if oldest:
-            params["oldest"] = oldest
+            params["oldest"] = parse_time_bound(oldest, field="oldest")
         if latest:
-            params["latest"] = latest
-        return self._collect(
-            "conversations.history", params, workspace, limit, cursor, "messages"
-        )
-
-    def get_thread(self, channel_id, thread_ts, workspace="", limit=50, cursor=""):
-        return self._collect(
-            "conversations.replies",
-            {"channel": channel_id, "ts": thread_ts},
+            params["latest"] = parse_time_bound(latest, field="latest")
+        page = self._collect(
+            "conversations.history",
+            params,
             workspace,
             limit,
             cursor,
             "messages",
+            include_blocks=include_blocks,
+            include_threads=include_threads,
+            channel_name_hint=ch_name,
         )
+        if output_format == "compact":
+            return format_messages_compact(page)
+        return page
+
+    def get_thread(
+        self,
+        channel_id,
+        thread_ts,
+        workspace="",
+        limit=50,
+        cursor="",
+        *,
+        include_blocks: bool = False,
+        output_format: str = "json",
+    ):
+        resolved_id, ch_name = self._resolve_target_channel(channel_id, workspace)
+        page = self._collect(
+            "conversations.replies",
+            {"channel": resolved_id, "ts": thread_ts},
+            workspace,
+            limit,
+            cursor,
+            "messages",
+            include_blocks=include_blocks,
+            channel_name_hint=ch_name,
+        )
+        if output_format == "compact":
+            return format_messages_compact(page)
+        return page
 
     def search_messages(
-        self, query, workspace="", limit=50, sort="score", sort_dir="desc", cursor=""
+        self,
+        query,
+        workspace="",
+        limit=50,
+        sort="score",
+        sort_dir="desc",
+        cursor="",
+        *,
+        include_blocks: bool = False,
+        include_threads: bool = False,
+        output_format: str = "json",
     ):
-        return self._collect(
+        page = self._collect(
             "search.messages",
             {"query": query, "sort": sort, "sort_dir": sort_dir},
             workspace,
             limit,
             cursor,
             "messages",
+            include_blocks=include_blocks,
+            include_threads=include_threads,
         )
+        if output_format == "compact":
+            return format_messages_compact(page)
+        return page
+
+    # --- Unified high-ergonomics helpers for streamlined MCP tools ---
+
+    def people_lookup(
+        self,
+        query: str = "",
+        workspace: str = "",
+        dm_only: bool = True,
+        limit: int = 20,
+        cursor: str = "",
+        output_format: str = "compact",
+    ):
+        if dm_only:
+            if query:
+                page = self.find_conversation(query, workspace, limit, cursor)
+            else:
+                page = self.list_recent_conversations(workspace, limit, cursor)
+            return format_people_compact(page) if output_format == "compact" else page
+        if query and _USER_ID_RE.fullmatch(query.strip()):
+            res = self.get_user_info(query.strip(), workspace)
+            if output_format == "compact":
+                return format_people_compact(
+                    {
+                        "workspace_id": res["workspace_id"],
+                        "items": [res["user"]],
+                        "complete": True,
+                    }
+                )
+            return res
+        page = (
+            self.find_users(query, workspace, limit, cursor)
+            if query
+            else self.list_users(workspace, limit, cursor)
+        )
+        return format_people_compact(page) if output_format == "compact" else page
+
+    def channels_lookup(
+        self,
+        workspace: str = "",
+        types: str = "public_channel,private_channel",
+        sort: str = "default",
+        query: str = "",
+        limit: int = 50,
+        cursor: str = "",
+        output_format: str = "compact",
+    ):
+        if sort == "recent":
+            page = self.list_recent_conversations(workspace, limit, cursor)
+            if query:
+                q = query.strip().casefold()
+                page["items"] = [
+                    r
+                    for r in page["items"]
+                    if q in _display_name(r.get("person", {})).casefold()
+                    or q in str(r.get("person", {}).get("name", "")).casefold()
+                ]
+            return format_channels_compact(page) if output_format == "compact" else page
+        page = self.list_channels(workspace, types, limit, cursor, query=query)
+        return format_channels_compact(page) if output_format == "compact" else page

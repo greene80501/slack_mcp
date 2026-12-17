@@ -8,10 +8,11 @@ import hashlib
 import re
 from typing import Any
 
+from slack_mcp.formatting import ts_to_iso
 from slack_mcp.metadata import MetadataCache, TTL
 from slack_mcp.pages import compact, emit_page
 from slack_mcp.policy import ReaderError
-from slack_mcp.reader import MAX_RESPONSE, _limit, _redact, _user
+from slack_mcp.reader import MAX_RESPONSE, _compact_user, _limit, _redact, _user
 
 STAMP = re.compile(r"[0-9]{1,20}(?:\.[0-9]{1,6})?")
 USER = re.compile(r"[UW][A-Z0-9]{1,32}")
@@ -325,10 +326,13 @@ class ContactScan:
                     continue
             row: dict[str, Any] = {
                 "conversation_id": conversation["id"],
-                "person": person,
+                "person": _compact_user(person),
             }
             if self.mode == "recent":
-                row.update(self.data["activities"].get(conversation["id"], {}))
+                act = dict(self.data["activities"].get(conversation["id"], {}))
+                if act.get("latest_ts"):
+                    act["latest_iso"] = ts_to_iso(act["latest_ts"])
+                row.update(act)
             rows.append(row)
         if self.mode == "recent":
             rows.sort(
