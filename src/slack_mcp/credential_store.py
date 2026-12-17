@@ -158,7 +158,6 @@ class _MacOSKeychainBackend:
             self._release_all(refs)
 
     def set_password(self, service: str, username: str, password: str) -> None:
-        self.delete_password(service, username)
         q, refs = self._query(
             kSecClass=self._k("kSecClassGenericPassword"),
             kSecAttrService=service,
@@ -167,6 +166,9 @@ class _MacOSKeychainBackend:
         )
         try:
             status = self._SecItemAdd(q, None)
+            if status == -25299:  # errSecDuplicateItem
+                self.delete_password(service, username)
+                status = self._SecItemAdd(q, None)
             if status != 0:
                 raise RuntimeError(f"Keychain add status {status}")
         finally:
@@ -242,7 +244,8 @@ class CredentialStore:
         if not valid_ref(ref):
             raise ReaderError("INVALID_CONFIG")
         try:
-            if self._backend.get_password(SERVICE, ref) is not None:
-                self._backend.delete_password(SERVICE, ref)
+            # Delete directly without calling get_password() first (avoids macOS Keychain
+            # decrypt prompts on retired items created by a previous Python binary).
+            self._backend.delete_password(SERVICE, ref)
         except Exception:
             raise ReaderError("KEYCHAIN_DENIED") from None
