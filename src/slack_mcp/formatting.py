@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import html
 import re
 from typing import Any
 
@@ -92,14 +93,14 @@ def _format_message_line(
     replies_tag = f" [{msg['reply_count']} replies]" if msg.get("reply_count") else ""
     trunc_tag = " [EXCERPT]" if msg.get("content_truncated") else ""
     head = f"{indent}[{iso}{ch_tag} | {p_ref}] {author}{replies_tag}{trunc_tag}:"
-    body = str(msg.get("text", "")).strip()
-    lines = [
-        (
-            f"{head} {body}"
-            if body and "\n" not in body
-            else f"{head}\n{indent}{body}" if body else head
-        )
-    ]
+    body = html.unescape(str(msg.get("text", "")).strip())
+    if body and "\n" in body:
+        indented_body = "\n".join(f"{indent}{ln}" for ln in body.splitlines())
+        lines = [f"{head}\n{indented_body}"]
+    elif body:
+        lines = [f"{head} {body}"]
+    else:
+        lines = [head]
 
     extras: list[str] = []
     for att in msg.get("attachments", ()):
@@ -216,7 +217,7 @@ def format_channels_compact(page: dict[str, Any]) -> str:
                 members = (
                     f" | {c['num_members']} members" if c.get("num_members") else ""
                 )
-                topic = f" | {c['topic'][:80]}" if c.get("topic") else ""
+                topic = f" | {html.unescape(c['topic'])[:80]}" if c.get("topic") else ""
                 out.append(f"- {cid} | #{c.get('name', '')} ({kind}{members}){topic}")
     if page.get("next_cursor"):
         out.append(f"next_cursor={page['next_cursor']}")

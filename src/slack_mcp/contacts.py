@@ -140,18 +140,15 @@ class ContactScan:
             data["profiles"].update(cached_map)
             needed_uids = [u for u in needed_uids if u not in data["profiles"]]
 
-        # 2. Bulk-hydrate via users.list(limit=200) when >2 profiles are missing (100x fewer HTTP calls!)
+        # 2. Try at most 1 page of users.list(limit=200) for small workspaces (<=200 users).
+        # On large Enterprise Grid workspaces (next_cursor != ""), stop immediately after page 1
+        # and fetch only the actual DM partners concurrently via users.info instead of crawling 100k users!
         if len(needed_uids) > 2 and not data.get("bulk_users_done"):
             needed_set = set(needed_uids)
             try:
-                while needed_set and not data.get("bulk_users_done"):
-                    params: dict[str, Any] = {"limit": 200}
-                    if data.get("bulk_users_cursor"):
-                        params["cursor"] = data["bulk_users_cursor"]
-                    resp = self.request("users.list", params)
-                    members = resp.get("members")
-                    if not isinstance(members, list):
-                        break
+                resp = self.request("users.list", {"limit": 200})
+                members = resp.get("members")
+                if isinstance(members, list):
                     batch: dict[str, dict[str, Any]] = {}
                     for m in members:
                         if isinstance(m, dict) and isinstance(m.get("id"), str):
@@ -167,21 +164,19 @@ class ContactScan:
                             self.scope, "profile", batch, budget=self.budget
                         )
                     nxt = (resp.get("response_metadata") or {}).get("next_cursor") or ""
-                    data["bulk_users_cursor"] = nxt
                     if not nxt:
-                        data["bulk_users_done"] = True
                         self.remember(
                             "users_dir",
                             "complete",
                             {"complete": True, "count": len(batch)},
                         )
+                data["bulk_users_done"] = True
             except ReaderError as err:
                 if err.code in ("REQUEST_BUDGET_EXCEEDED", "DEADLINE_EXCEEDED"):
                     data["profile_index"] = sum(
                         1 for c in catalog if c["user"] in data["profiles"]
                     )
                     raise
-                # Fall back to users.info if users.list is unavailable/restricted
                 data["bulk_users_done"] = True
             needed_uids = [u for u in needed_uids if u not in data["profiles"]]
 
