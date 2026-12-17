@@ -101,6 +101,15 @@ class TestReaderOperations:
                 },
             )
             mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user(
+                        "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                    ),
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -261,6 +270,15 @@ class TestReaderOperations:
                 },
             )
             mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user(
+                        "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                    ),
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -348,6 +366,15 @@ class TestReaderOperations:
                 },
             )
             mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user(
+                        "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                    ),
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -401,6 +428,15 @@ class TestReaderOperations:
                 },
             )
             mock.route(
+                "users.info",
+                json_body={
+                    "ok": True,
+                    "user": make_user(
+                        "U000ALICE", "alice", "Alice Smith", email="alice@acme.com"
+                    ),
+                },
+            )
+            mock.route(
                 "conversations.list",
                 json_body={
                     "ok": True,
@@ -436,18 +472,23 @@ class TestReaderOperations:
     ) -> None:
         with MockSlackTransport() as mock:
             mock.route("auth.test", json_body=auth_ok())
+            users_map = {
+                "U001": make_user(
+                    "U001", "alice", "Alice Smith", email="alice@acme.com"
+                ),
+                "U002": make_user("U002", "bob", "Bob Jones", email="bob@acme.com"),
+            }
             mock.route(
                 "users.list",
                 json_body={
                     "ok": True,
-                    "members": [
-                        make_user(
-                            "U001", "alice", "Alice Smith", email="alice@acme.com"
-                        ),
-                        make_user("U002", "bob", "Bob Jones", email="bob@acme.com"),
-                    ],
+                    "members": list(users_map.values()),
                     "response_metadata": {"next_cursor": ""},
                 },
+            )
+            mock.route(
+                "users.info",
+                side_effect=lambda p, _: {"ok": True, "user": users_map[p["user"]]},
             )
             mock.route(
                 "conversations.list",

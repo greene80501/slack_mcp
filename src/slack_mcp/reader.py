@@ -363,12 +363,42 @@ class ReaderService:
         cache = self._cache()
         found = cache.get_many(cache_scope, "profile", list(uids), budget=budget)
         missing = [u for u in uids if u not in found]
-        if (
-            missing
-            and budget.remaining_requests >= 2
-            and not cache.get(cache_scope, "users_dir", "complete", budget=budget)
+        if not missing or budget.remaining_requests <= 0:
+            return {uid: _display_name(prof) for uid, prof in found.items()}
+
+        # On large Enterprise Grid workspaces (10k+ users), a single users.list(limit=200)
+        # rarely contains the specific authors in a channel. Fetch small missing sets directly
+        # in parallel via users.info (100% hit rate, cached 24h); use bulk users.list only for >12.
+        if len(missing) <= 12:
+            to_fetch = missing[: min(len(missing), budget.remaining_requests)]
+            batch: dict[str, dict[str, Any]] = {}
+
+            def _get_one(uid: str) -> tuple[str, dict[str, Any] | None]:
+                try:
+                    resp = _redact(
+                        client.request("users.info", {"user": uid}, budget),
+                        (cred.token, cred.d_cookie),
+                    )
+                    u = resp.get("user")
+                    if isinstance(u, dict) and u.get("id") == uid:
+                        return uid, _user(u)
+                except ReaderError:
+                    pass
+                return uid, None
+
+            with ThreadPoolExecutor(max_workers=min(6, len(to_fetch))) as pool:
+                for fut in as_completed([pool.submit(_get_one, u) for u in to_fetch]):
+                    uid, prof = fut.result()
+                    if prof is not None:
+                        batch[uid] = prof
+                        found[uid] = prof
+            if batch:
+                cache.put_many(cache_scope, "profile", batch, budget=budget)
+            return {uid: _display_name(prof) for uid, prof in found.items()}
+
+        if budget.remaining_requests >= 2 and not cache.get(
+            cache_scope, "users_dir", "complete", budget=budget
         ):
-            # One single users.list(limit=200) hydrates up to 200 authors at once!
             try:
                 resp = _redact(
                     client.request("users.list", {"limit": 200}, budget),
@@ -376,7 +406,7 @@ class ReaderService:
                 )
                 members = resp.get("members")
                 if isinstance(members, list):
-                    batch: dict[str, dict[str, Any]] = {}
+                    batch = {}
                     for m in members:
                         if isinstance(m, dict) and isinstance(m.get("id"), str):
                             uid = m["id"]
@@ -397,7 +427,7 @@ class ReaderService:
                             budget=budget,
                         )
             except ReaderError:
-                pass  # Non-fatal enrichment: degrade gracefully to raw IDs if budget/scope blocks
+                pass
         return {uid: _display_name(prof) for uid, prof in found.items()}
 
     def _get_channel_name_map(
